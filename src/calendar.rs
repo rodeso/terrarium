@@ -131,16 +131,18 @@ pub async fn list_events(from: String, to: String) -> Result<Vec<Event>, ServerF
     let (Some(from), Some(to)) = (Date::parse(&from), Date::parse(&to)) else {
         return Err(ServerFnError::new("Dates must look like YYYY-MM-DD"));
     };
-    crate::server::state().await?.db.events_between(from.to_string(), to.to_string()).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.events_between(user.owner(), from.to_string(), to.to_string()).await.map_err(ServerFnError::new)
 }
 
 #[server(input = Json)]
 pub async fn save_event(event: EventInput) -> Result<Event, ServerFnError> {
     let event = validate(event).map_err(ServerFnError::new)?;
+    let user = crate::accounts::current_user().await?;
     crate::server::state()
         .await?
         .db
-        .save_event(event)
+        .save_event(user.owner(), event)
         .await
         .map_err(ServerFnError::new)?
         .ok_or_else(|| ServerFnError::new("This event was deleted"))
@@ -148,7 +150,8 @@ pub async fn save_event(event: EventInput) -> Result<Event, ServerFnError> {
 
 #[server]
 pub async fn delete_event(id: i64) -> Result<(), ServerFnError> {
-    crate::server::state().await?.db.delete_event(id).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.delete_event(user.owner(), id).await.map_err(ServerFnError::new)
 }
 
 // ======================================================================

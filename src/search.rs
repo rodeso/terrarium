@@ -49,8 +49,13 @@ pub struct SearchAnswer {
 
 /// "/search?q=rust%20book": a link to the Search tab with this query.
 pub fn link(query: &str) -> String {
-    let mut out = String::from("/search?q=");
-    for b in query.trim().bytes() {
+    format!("/search?q={}", encode(query.trim()))
+}
+
+/// Percent-encodes text for a URL query value ("a b" → "a%20b").
+pub fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
             out.push(b as char);
         } else {
@@ -77,6 +82,7 @@ pub async fn search_web(query: String) -> Result<SearchResponse, ServerFnError> 
     if query.chars().count() > MAX_QUERY_CHARS {
         return Err(ServerFnError::new("That search is too long."));
     }
+    crate::accounts::current_user().await?;
     let state = crate::server::state().await?;
     crate::websearch::search(&state.http, &state.search_url, query).await.map_err(ServerFnError::new)
 }

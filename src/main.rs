@@ -5,7 +5,7 @@
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
     use actix_files::Files;
-    use actix_web::{App, HttpServer, middleware::Logger, web};
+    use actix_web::{App, HttpServer, middleware::{Logger, from_fn}, web};
     use leptos::config::get_configuration;
     use leptos_actix::{LeptosRoutes, generate_route_list};
     use terrarium::app::{App, shell};
@@ -24,6 +24,9 @@ async fn main() -> std::io::Result<()> {
         let site_root = leptos_options.site_root.to_string();
 
         App::new()
+            // Every request passes the sign-in check first (wrap order is
+            // outermost last).
+            .wrap(from_fn(terrarium::accounts::gate))
             .wrap(Logger::default())
             .app_data(state.clone())
             // Server function bodies are read in one go; allow room for a 2 MB

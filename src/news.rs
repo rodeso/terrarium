@@ -87,9 +87,10 @@ pub struct RefreshReport {
 
 #[server]
 pub async fn news_list(feed: Option<i64>, #[server(default)] unread_only: bool) -> Result<NewsOverview, ServerFnError> {
+    let user = crate::accounts::current_user().await?;
     let state = crate::server::state().await?;
-    let feeds = state.db.feeds().await.map_err(ServerFnError::new)?;
-    let articles = state.db.articles(feed, unread_only, LIST_LIMIT).await.map_err(ServerFnError::new)?;
+    let feeds = state.db.feeds(user.id).await.map_err(ServerFnError::new)?;
+    let articles = state.db.articles(user.id, feed, unread_only, LIST_LIMIT).await.map_err(ServerFnError::new)?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     let stale = feeds.iter().any(|f| f.fetched_ms.is_none_or(|t| now - t > STALE_AFTER_MS));
     Ok(NewsOverview { feeds, articles, stale })
@@ -98,44 +99,50 @@ pub async fn news_list(feed: Option<i64>, #[server(default)] unread_only: bool) 
 /// Returns the article and marks it read.
 #[server]
 pub async fn open_article(id: i64) -> Result<Option<Article>, ServerFnError> {
-    crate::server::state().await?.db.open_article(id, true).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.open_article(user.id, id, true).await.map_err(ServerFnError::new)
 }
 
 #[server]
 pub async fn set_article_read(id: i64, read: bool) -> Result<(), ServerFnError> {
-    crate::server::state().await?.db.set_article_read(id, read).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.set_article_read(user.id, id, read).await.map_err(ServerFnError::new)
 }
 
 #[server]
 pub async fn mark_all_read(feed: Option<i64>) -> Result<(), ServerFnError> {
-    crate::server::state().await?.db.mark_all_read(feed).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.mark_all_read(user.id, feed).await.map_err(ServerFnError::new)
 }
 
 /// Subscribes to a feed (or a site that links to one) and fetches it now.
 #[server]
 pub async fn add_feed(url: String) -> Result<i64, ServerFnError> {
+    let user = crate::accounts::current_user().await?;
     let state = crate::server::state().await?;
     let fetched = crate::feeds::fetch(&state.http, &url).await.map_err(ServerFnError::new)?;
-    let id = state.db.upsert_feed(fetched.url, fetched.title.clone(), fetched.site_url).await.map_err(ServerFnError::new)?;
-    state.db.store_fetch(id, Some(fetched.title), fetched.articles, None).await.map_err(ServerFnError::new)?;
+    let id = state.db.upsert_feed(user.id, fetched.url, fetched.title.clone(), fetched.site_url).await.map_err(ServerFnError::new)?;
+    state.db.store_fetch(user.id, id, Some(fetched.title), fetched.articles, None).await.map_err(ServerFnError::new)?;
     Ok(id)
 }
 
 #[server]
 pub async fn remove_feed(id: i64) -> Result<(), ServerFnError> {
-    crate::server::state().await?.db.remove_feed(id).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.remove_feed(user.id, id).await.map_err(ServerFnError::new)
 }
 
 /// Fetches every feed. Only one refresh runs at a time; a second request
 /// waits for it and reports nothing new.
 #[server]
 pub async fn refresh_news() -> Result<RefreshReport, ServerFnError> {
+    let user = crate::accounts::current_user().await?;
     let state = crate::server::state().await?;
     let Ok(_guard) = state.news_refresh.try_lock() else {
         let _ = state.news_refresh.lock().await;
         return Ok(RefreshReport { new_articles: 0, errors: Vec::new() });
     };
-    let (new_articles, errors) = crate::feeds::refresh_all(&state.db, &state.http).await.map_err(ServerFnError::new)?;
+    let (new_articles, errors) = crate::feeds::refresh_all(&state.db, user.id, &state.http).await.map_err(ServerFnError::new)?;
     Ok(RefreshReport { new_articles, errors })
 }
 

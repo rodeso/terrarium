@@ -103,26 +103,30 @@ fn display_title(title: &str) -> String {
 
 #[server]
 pub async fn list_notes(query: String) -> Result<Vec<NoteSummary>, ServerFnError> {
-    crate::server::state().await?.db.list_notes(query).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.list_notes(user.owner(), query).await.map_err(ServerFnError::new)
 }
 
 #[server]
 pub async fn get_note(id: i64) -> Result<Option<Note>, ServerFnError> {
-    crate::server::state().await?.db.get_note(id).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.get_note(user.owner(), id).await.map_err(ServerFnError::new)
 }
 
 #[server]
 pub async fn create_note() -> Result<Note, ServerFnError> {
-    crate::server::state().await?.db.create_note().await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.create_note(user.owner()).await.map_err(ServerFnError::new)
 }
 
 /// Returns the note's new `updated_ms`.
 #[server]
 pub async fn save_note(id: i64, title: String, body: String) -> Result<i64, ServerFnError> {
+    let user = crate::accounts::current_user().await?;
     crate::server::state()
         .await?
         .db
-        .save_note(id, title, body)
+        .save_note(user.owner(), id, title, body)
         .await
         .map_err(ServerFnError::new)?
         .ok_or_else(|| ServerFnError::new("This note was deleted"))
@@ -130,12 +134,14 @@ pub async fn save_note(id: i64, title: String, body: String) -> Result<i64, Serv
 
 #[server]
 pub async fn pin_note(id: i64, pinned: bool) -> Result<(), ServerFnError> {
-    crate::server::state().await?.db.set_pinned(id, pinned).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.set_pinned(user.owner(), id, pinned).await.map_err(ServerFnError::new)
 }
 
 #[server]
 pub async fn delete_note(id: i64) -> Result<(), ServerFnError> {
-    crate::server::state().await?.db.delete_note(id).await.map_err(ServerFnError::new)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.delete_note(user.owner(), id).await.map_err(ServerFnError::new)
 }
 
 // ======================================================================

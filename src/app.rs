@@ -1,6 +1,7 @@
 //! The app shell: document, window chrome, sidebar navigation and routing.
 //! Each module (Chat, Calculator, …) lives in its own file and route.
 
+use crate::auth::{AccountPage, LoginPage, RecoverPage, SetupPage, auth_status, lock_now};
 use crate::calculator::CalculatorPage;
 use crate::calendar::CalendarPage;
 use crate::chat::{Chat, ChatPage};
@@ -35,6 +36,9 @@ const THEMES: [(&str, &str, &str); 5] = [
     ("dorfic", "DORFic", "White steel with orange accents"),
 ];
 const THEME_KEY: &str = "theme";
+
+/// Pages shown without the sidebar, because nobody is signed in yet.
+const AUTH_PAGES: [&str; 3] = ["/login", "/setup", "/recover"];
 
 /// Runs before the first paint so a saved theme never flashes the default.
 /// `<html>` is outside the hydrated body, so setting it here is safe.
@@ -83,8 +87,7 @@ pub fn App() -> impl IntoView {
                     <span class="title">"Terrarium"</span>
                     <ThemePicker />
                 </div>
-                <div class="window-body">
-                    <Sidebar />
+                <WindowBody>
                     <Routes fallback=|| view! {
                         <section class="pane not-found">
                             <h2>"Page not found"</h2>
@@ -100,10 +103,29 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("/news") view=NewsPage />
                         <Route path=path!("/news/:id") view=NewsPage />
                         <Route path=path!("/calculator") view=CalculatorPage />
+                        <Route path=path!("/account") view=AccountPage />
+                        <Route path=path!("/login") view=LoginPage />
+                        <Route path=path!("/setup") view=SetupPage />
+                        <Route path=path!("/recover") view=RecoverPage />
                     </Routes>
-                </div>
+                </WindowBody>
             </div>
         </Router>
+    }
+}
+
+/// The sidebar and the active page; sign-in pages get the whole window.
+#[component]
+fn WindowBody(children: Children) -> impl IntoView {
+    let location = use_location();
+    let signed_out = move || location.pathname.with(|p| AUTH_PAGES.contains(&p.as_str()));
+    view! {
+        <div class="window-body" class:signed-out=signed_out>
+            <Show when=move || !signed_out()>
+                <Sidebar />
+            </Show>
+            {children()}
+        </div>
     }
 }
 
@@ -136,10 +158,34 @@ fn Sidebar() -> impl IntoView {
                 })
                 .collect_view()}
             <div class="sidebar-foot">
+                <AccountBox />
                 <Clock />
                 <div class="app-version">{concat!("Terrarium v", env!("CARGO_PKG_VERSION"))}</div>
             </div>
         </nav>
+    }
+}
+
+/// Who is signed in, with a link to the Account page and a Lock button.
+#[component]
+fn AccountBox() -> impl IntoView {
+    let status = Resource::new(|| (), |_| auth_status());
+    view! {
+        <Suspense fallback=|| ()>
+            {move || status.get().and_then(Result::ok).and_then(|s| s.username).map(|name| view! {
+                <div class="account-box">
+                    <a class="account-link" href="/account" title="Account and security">
+                        <span class="account-avatar" aria-hidden="true">
+                            {name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()}
+                        </span>
+                        <span class="account-name">{name}</span>
+                    </a>
+                    <button class="link-btn account-lock" on:click=move |_| lock_now() title="Sign out on this device; your password is needed next time">
+                        "Lock"
+                    </button>
+                </div>
+            })}
+        </Suspense>
     }
 }
 

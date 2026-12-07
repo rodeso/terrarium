@@ -40,21 +40,26 @@ pub struct Calculation {
 /// History, newest first.
 #[server]
 pub async fn get_calculations() -> Result<Vec<Calculation>, ServerFnError> {
-    Ok(crate::server::state().await?.calculations().await)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.calculations(user.owner()).await.map_err(ServerFnError::new)
 }
 
 /// Evaluates on the server (the source of truth) and saves to history.
 #[server]
 pub async fn run_calculation(expression: String) -> Result<Calculation, ServerFnError> {
     let result = calc::evaluate_to_string(&expression).map_err(|e| ServerFnError::new(e.to_string()))?;
+    let user = crate::accounts::current_user().await?;
     let state = crate::server::state().await?;
-    Ok(state.record_calculation(expression.trim().to_string(), result, CalcSource::User, None).await)
+    state
+        .record_calculation(user.owner(), expression.trim().to_string(), result, CalcSource::User, None)
+        .await
+        .map_err(ServerFnError::new)
 }
 
 #[server]
 pub async fn clear_calculations() -> Result<(), ServerFnError> {
-    crate::server::state().await?.clear_calculations().await;
-    Ok(())
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.clear_calculations(user.owner()).await.map_err(ServerFnError::new)
 }
 
 // ======================================================================

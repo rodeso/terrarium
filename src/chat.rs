@@ -106,13 +106,14 @@ pub enum StreamEvent {
 
 #[server]
 pub async fn get_chat() -> Result<ChatInfo, ServerFnError> {
-    Ok(crate::server::state().await?.chat_info().await)
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.chat_info(user.owner()).await.map_err(ServerFnError::new)
 }
 
 #[server]
 pub async fn clear_chat() -> Result<(), ServerFnError> {
-    crate::server::state().await?.clear_chat().await;
-    Ok(())
+    let user = crate::accounts::current_user().await?;
+    crate::server::state().await?.db.clear_chat(user.owner()).await.map_err(ServerFnError::new)
 }
 
 #[server(input = Json, output = Streaming)]
@@ -127,8 +128,9 @@ pub async fn send_message(
     if attachment.as_ref().is_some_and(|a| a.content.len() > MAX_UPLOAD_BYTES) {
         return Err(ServerFnError::new("Files must be 2 MB or smaller"));
     }
+    let user = crate::accounts::current_user().await?;
     let state = crate::server::state().await?;
-    Ok(crate::server::stream_reply(state, message, attachment, think))
+    Ok(crate::server::stream_reply(state, user.owner(), message, attachment, think))
 }
 
 // ======================================================================
@@ -670,10 +672,13 @@ fn Composer() -> impl IntoView {
                             <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
                         </svg>
                     </button>
-                    <Show when=move || chat.can_think.get()>
-                        <button
+                    // Hidden rather than left out: whether the model can think is
+                    // only known once the conversation has loaded, which may be
+                    // after the server drew this, so the markup must not change.
+                    <button
                             type="button"
                             class="think-toggle"
+                            hidden=move || !chat.can_think.get()
                             class:on=move || chat.think.get()
                             aria-pressed=move || chat.think.get().to_string()
                             disabled=move || chat.pending.get()
@@ -683,7 +688,6 @@ fn Composer() -> impl IntoView {
                             <span class="think-bulb" aria-hidden="true"></span>
                             "Think"
                         </button>
-                    </Show>
                     <input
                         type="file"
                         hidden

@@ -10,6 +10,37 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Added
+
+- Accounts. The first run opens a setup page; after that, every page asks
+  you to sign in. Passwords are checked with OPAQUE, so the server never sees
+  them.
+- Recovery key, shown once at setup, to get back in after a forgotten
+  password. Using it issues a new one.
+- "Keep me signed in" for 30 days on trusted devices.
+- Account page: change password, make a new recovery key, see and forget
+  remembered devices, and sign out everywhere else.
+- Lock button in the sidebar.
+- Chat history and calculator history are saved, so they survive restarts.
+- `TERRARIUM_KEY_FILE` setting for where the server's OPAQUE key lives.
+
+### Changed
+
+- Notes, events, chat history and calculations are encrypted at rest with a
+  per-account key that only your password or recovery key unlocks.
+- Data belongs to the signed-in account, including feeds and articles.
+  Existing data is claimed by the first account. This database upgrade can't
+  be undone, so back up `data/terrarium.db` first.
+
+### Security
+
+- Sign-in attempts are paused after 10 per username within 15 minutes.
+- Session cookies are HttpOnly and SameSite=Strict, and requests that change
+  data from another site are refused.
+- Sessions end when the browser closes or after 8 hours idle, and on server
+  restart. Sensitive account changes ask for the password again.
+- Deleted rows are overwritten in the database file (`secure_delete`).
+
 ## [0.2.0] - 2026-11-22
 
 ### Added

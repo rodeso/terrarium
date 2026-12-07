@@ -7,7 +7,8 @@ can use.
 
 Written in Rust with [Leptos](https://leptos.dev) (server-rendered, hydrated
 in the browser) and [Actix Web](https://actix.rs). Data is kept in a local
-SQLite file. Nothing leaves your computer except the news feeds you subscribe
+SQLite file, encrypted with a key that only your password or recovery key
+unlocks. Nothing leaves your computer except the news feeds you subscribe
 to and web searches, which go to search engines through your own
 [SearXNG](https://docs.searxng.org).
 
@@ -35,6 +36,10 @@ to and web searches, which go to search engines through your own
   Article HTML is sanitized before it is stored.
 - **Calculator.** Uses the same evaluator as the assistant, with a shared
   history of what you and the assistant worked out.
+- **Accounts.** Sign in with a password the server never sees (OPAQUE), with a
+  recovery key for when you forget it, a Lock button, and an optional
+  "keep me signed in" on trusted devices. Notes, events, chat history and
+  calculations are encrypted at rest.
 - **Themes.** Frutiger Aero, Frutiger Eco, Dark Aero, Technozen and DORFic,
   remembered per browser.
 
@@ -145,6 +150,7 @@ Everything is set with environment variables. All are optional.
 | `OLLAMA_NUM_PREDICT` | `2048` | Most tokens per response (minimum 64; at least 8192 in Think mode) |
 | `OLLAMA_SYSTEM_PROMPT` | built-in | Replaces the base system prompt. The tool instructions are always appended |
 | `TERRARIUM_DB` | `data/terrarium.db` | SQLite database file, created on first run |
+| `TERRARIUM_KEY_FILE` | `terrarium-server.key` next to the database | The server's OPAQUE key, created on first run (see [Accounts and encryption](#accounts-and-encryption)) |
 | `SEARXNG_URL` | `http://127.0.0.1:8888` | SearXNG instance used for web search. Its JSON output must be on (see `searxng/settings.yml`) |
 | `LEPTOS_SITE_ADDR` | `127.0.0.1:8080` with cargo-leptos, `127.0.0.1:3000` otherwise | Address the server listens on |
 | `TERRARIUM_PORT` | `8080` | Docker only: the port on your computer that `compose.yaml` publishes |
@@ -154,12 +160,55 @@ image and `compose.yaml`, and `OLLAMA_URL` defaults to `http://host.docker.inter
 
 ## Data
 
-Notes, calendar events, feeds and articles are stored in `data/terrarium.db`.
-The schema is upgraded automatically on startup. Back it up by copying the
-file while the app is stopped. The `data/` folder is not tracked by git.
+Notes, calendar events, chat history, calculations, feeds and articles are
+stored in `data/terrarium.db`. The schema is upgraded automatically on
+startup. Back it up by copying the file, and the key file next to it, while
+the app is stopped. The `data/` folder is not tracked by git.
 
-Chat history and the calculator history live in memory only. They are cleared
-when the server restarts.
+## Accounts and encryption
+
+**First run.** Terrarium opens a setup page to create the first account. Data
+from before accounts existed (0.2.0 and earlier) is claimed by that account
+and encrypted. This upgrade is one-way, so copy `data/terrarium.db` somewhere
+safe before starting 0.3.0 for the first time.
+
+**Signing in.** Passwords never reach the server. Sign-in uses
+[OPAQUE](https://www.rfc-editor.org/rfc/rfc9807): the browser stretches the
+password with Argon2id and proves it knows it, and the server stores only a
+record it can't turn back into the password. Wrong guesses are paused after
+10 attempts on one username within 15 minutes.
+
+**Recovery key.** Setup shows a recovery key once. Keep it somewhere safe
+(a password manager or on paper). It's the only way back in if you forget
+your password: nobody, including whoever runs the server, can reset it.
+Using it issues a new recovery key. You can also make a new one from the
+Account page.
+
+**Sessions.** A sign-in lasts until the browser closes, or 8 hours without
+use, whichever is first. Restarting the server signs everyone out. "Keep me
+signed in" remembers that browser for 30 days, renewed while you use it; only
+tick it on your own devices. **Lock** in the sidebar signs out at once.
+Changing your password, making a new recovery key, forgetting devices and
+signing out other devices all ask for your password again first.
+
+**What is encrypted.** Every account has its own random data key. It is
+stored only wrapped by keys derived from your password, your recovery key and
+each remembered device, and is held in memory only while you're signed in.
+These are encrypted with XChaCha20-Poly1305:
+
+- note titles and text;
+- event titles and notes;
+- chat history;
+- calculator history.
+
+These stay readable in the database file, because the app sorts or filters
+on them, or because they aren't private: event dates and times, note pin
+state and timestamps, feeds and articles.
+
+**The key file.** `terrarium-server.key` (next to the database, readable only
+by you) is the server's OPAQUE key. If it's lost, passwords stop working, but
+the recovery key still gets you in and sets a new password. Keep it with your
+database backups. Set `TERRARIUM_KEY_FILE` to keep it somewhere else.
 
 ## Project layout
 
@@ -178,7 +227,10 @@ src/
   websearch.rs   SearXNG client and result formatting for the model (server only)
   calculator.rs  Calculator tab
   calc.rs        expression evaluator shared by the calculator and the model
-  db.rs          SQLite storage and migrations (server only)
+  db.rs          SQLite storage, migrations and per-user encryption (server only)
+  auth.rs        sign-in, setup, recovery and Account pages, OPAQUE in the browser
+  accounts.rs    OPAQUE server side, sessions, devices, sign-in gate (server only)
+  vault.rs       encryption keys, sealing and recovery key format (server only)
   dates.rs       calendar date arithmetic
   markdown.rs    safe Markdown rendering for model replies
   emoji.rs       emoji detection and wrapping
@@ -239,9 +291,10 @@ The running app shows its version at the bottom of the sidebar.
 
 ## Limitations
 
-- There are no accounts or authentication. The server listens on localhost
-  only, so keep it that way.
-- There is one shared conversation for every browser tab.
+- The server listens on localhost only. Accounts exist, but there's no
+  HTTPS or network hardening yet, so keep it that way.
+- Only one account can be created for now: the setup page runs once.
+- Each account has one conversation, shared by all its browser tabs.
 - Attachments are pasted whole into the prompt. Files larger than the context
   window (about 30 KB of text at the default 8192 tokens) get cut short by
   Ollama.

@@ -54,8 +54,8 @@ pub async fn fetch(client: &reqwest::Client, input: &str) -> Result<FetchedFeed,
 }
 
 /// Refreshes every subscribed feed. Returns (new articles, error messages).
-pub async fn refresh_all(db: &Db, client: &reqwest::Client) -> Result<(usize, Vec<String>), String> {
-    let feeds = db.feeds().await?;
+pub async fn refresh_all(db: &Db, user_id: i64, client: &reqwest::Client) -> Result<(usize, Vec<String>), String> {
+    let feeds = db.feeds(user_id).await?;
     let results = futures::stream::iter(feeds)
         .map(|feed| async move {
             let outcome = fetch(client, &feed.url).await;
@@ -69,10 +69,10 @@ pub async fn refresh_all(db: &Db, client: &reqwest::Client) -> Result<(usize, Ve
     let mut errors = Vec::new();
     for (feed, outcome) in results {
         match outcome {
-            Ok(fetched) => added += db.store_fetch(feed.id, Some(fetched.title), fetched.articles, None).await?,
+            Ok(fetched) => added += db.store_fetch(user_id, feed.id, Some(fetched.title), fetched.articles, None).await?,
             Err(e) => {
                 errors.push(format!("{}: {e}", if feed.title.is_empty() { &feed.url } else { &feed.title }));
-                db.store_fetch(feed.id, None, Vec::new(), Some(e)).await?;
+                db.store_fetch(user_id, feed.id, None, Vec::new(), Some(e)).await?;
             }
         }
     }

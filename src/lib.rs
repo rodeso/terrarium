@@ -2,6 +2,7 @@
 #![recursion_limit = "256"]
 
 pub mod app;
+pub mod auth;
 pub mod calc;
 pub mod calendar;
 pub mod calculator;
@@ -14,11 +15,15 @@ pub mod notes;
 pub mod search;
 
 #[cfg(feature = "ssr")]
+pub mod accounts;
+#[cfg(feature = "ssr")]
 pub mod db;
 #[cfg(feature = "ssr")]
 pub mod feeds;
 #[cfg(feature = "ssr")]
 pub mod server;
+#[cfg(feature = "ssr")]
+pub mod vault;
 #[cfg(feature = "ssr")]
 pub mod websearch;
 

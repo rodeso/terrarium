@@ -5,6 +5,7 @@ use crate::calc;
 use crate::calculator::{CalcSource, Calculation};
 use crate::chat::{Attachment, ChatEntry, ChatInfo, DEFAULT_FILE_PROMPT, Role, StreamEvent, ToolKind, ToolUse};
 use crate::dates::Date;
+use crate::db::Owner;
 use crate::notes::{self, Note};
 use actix_web::web;
 use futures::{StreamExt, channel::mpsc};
@@ -12,7 +13,6 @@ use leptos::prelude::ServerFnError;
 use leptos::server_fn::{Bytes, codec::ByteStream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 
@@ -116,17 +116,14 @@ const EMPTY_REPLY_HINT: &str = "\n\n(Note: your previous reply to this message c
 If you call the calculate tool, send exactly one well-formed call whose expression has \
 balanced parentheses; otherwise answer in plain text.)";
 
-/// Oldest calculations are dropped beyond this.
-const MAX_CALCULATIONS: usize = 1000;
-
 // ======================================================================
 // State
 // ======================================================================
 
 /// A message in the form Ollama expects.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct ModelMessage {
-    role: &'static str,
+    role: String,
     content: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_calls: Option<Vec<Value>>,
@@ -135,14 +132,15 @@ struct ModelMessage {
 }
 
 impl ModelMessage {
-    fn new(role: &'static str, content: impl Into<String>) -> Self {
-        Self { role, content: content.into(), tool_calls: None, tool_name: None }
+    fn new(role: &str, content: impl Into<String>) -> Self {
+        Self { role: role.to_string(), content: content.into(), tool_calls: None, tool_name: None }
     }
 }
 
 /// A history entry as the UI shows it, plus the messages the model saw for it
 /// (full file text, tool calls and results), which never leave the server.
-#[derive(Clone)]
+/// Saved, encrypted, in the user's chat history.
+#[derive(Clone, Serialize, Deserialize)]
 struct StoredEntry {
     entry: ChatEntry,
     model: Vec<ModelMessage>,
@@ -150,6 +148,7 @@ struct StoredEntry {
 
 pub struct AppState {
     pub db: crate::db::Db,
+    pub accounts: crate::accounts::Accounts,
     /// For fetching news feeds (its own user agent and timeout).
     pub http: reqwest::Client,
     /// Held while news feeds refresh, so refreshes don't overlap.
@@ -166,9 +165,6 @@ pub struct AppState {
     can_think: bool,
     num_ctx: u32,
     num_predict: i32,
-    history: Mutex<Vec<StoredEntry>>,
-    calculations: Mutex<Vec<Calculation>>,
-    next_calc_id: AtomicU64,
 }
 
 impl AppState {
@@ -209,10 +205,12 @@ impl AppState {
         let can_think = model_capabilities(&client, &base, &model).await.iter().any(|c| c == "thinking");
         println!("Model: {model} (thinking {})", if can_think { "supported" } else { "not supported" });
         let db = crate::db::Db::open_from_env().unwrap_or_else(|e| panic!("{e}"));
+        let accounts = crate::accounts::Accounts::load(&db).await;
         let search_url = env("SEARXNG_URL").unwrap_or_else(|| crate::websearch::DEFAULT_URL.into()).trim_end_matches('/').to_string();
         println!("Web search: {search_url}");
         Self {
             db,
+            accounts,
             http: crate::feeds::client(),
             news_refresh: Mutex::new(()),
             search_url,
@@ -224,56 +222,40 @@ impl AppState {
             can_think,
             num_ctx,
             num_predict,
-            history: Mutex::new(Vec::new()),
-            calculations: Mutex::new(Vec::new()),
-            next_calc_id: AtomicU64::new(1),
         }
     }
 
-    pub async fn chat_info(&self) -> ChatInfo {
-        let history = self.history.lock().await;
-        ChatInfo {
+    pub async fn chat_info(&self, owner: Owner) -> Result<ChatInfo, String> {
+        let history: Vec<StoredEntry> = self.db.chat_history(owner).await?;
+        Ok(ChatInfo {
             model: self.model.clone(),
             can_think: self.can_think,
-            messages: history.iter().map(|s| s.entry.clone()).collect(),
-        }
-    }
-
-    pub async fn clear_chat(&self) {
-        self.history.lock().await.clear();
+            messages: history.into_iter().map(|s| s.entry).collect(),
+        })
     }
 
     /// Newest first.
-    pub async fn calculations(&self) -> Vec<Calculation> {
-        self.calculations.lock().await.iter().rev().cloned().collect()
+    pub async fn calculations(&self, owner: Owner) -> Result<Vec<Calculation>, String> {
+        self.db.calculations(owner).await
     }
 
     pub async fn record_calculation(
         &self,
+        owner: Owner,
         expression: String,
         result: String,
         source: CalcSource,
         context: Option<String>,
-    ) -> Calculation {
+    ) -> Result<Calculation, String> {
         let calculation = Calculation {
-            id: self.next_calc_id.fetch_add(1, Ordering::Relaxed),
+            id: 0,
             expression,
             result,
             source,
             context,
             at_ms: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
         };
-        let mut list = self.calculations.lock().await;
-        list.push(calculation.clone());
-        if list.len() > MAX_CALCULATIONS {
-            let excess = list.len() - MAX_CALCULATIONS;
-            list.drain(..excess);
-        }
-        calculation
-    }
-
-    pub async fn clear_calculations(&self) {
-        self.calculations.lock().await.clear();
+        self.db.add_calculation(owner, calculation).await
     }
 }
 
@@ -529,6 +511,7 @@ fn tool_definitions() -> Value {
 /// finishes. If the browser disconnects, generation stops and nothing is saved.
 pub fn stream_reply(
     state: web::Data<AppState>,
+    owner: Owner,
     message: String,
     attachment: Option<Attachment>,
     think: bool,
@@ -552,7 +535,7 @@ pub fn stream_reply(
 
     let (tx, rx) = mpsc::unbounded::<Bytes>();
     let think = think && state.can_think;
-    actix_web::rt::spawn(run_chat(state, user, think, tx));
+    actix_web::rt::spawn(run_chat(state, owner, user, think, tx));
     ByteStream::new(rx.map(Ok::<_, ServerFnError>))
 }
 
@@ -569,15 +552,21 @@ enum Stop {
     Failed(String),
 }
 
-async fn run_chat(state: web::Data<AppState>, user: StoredEntry, think: bool, tx: mpsc::UnboundedSender<Bytes>) {
+async fn run_chat(state: web::Data<AppState>, owner: Owner, user: StoredEntry, think: bool, tx: mpsc::UnboundedSender<Bytes>) {
     // Returns false once the browser has gone away.
     let send = |event: StreamEvent| tx.unbounded_send(encode(&event)).is_ok();
 
-    // Snapshot the history so the lock isn't held while the model works.
     // The model has no clock; tell it the date so "today" and "this week" mean something.
     let today = chrono::Local::now().format("%A, %-d %B %Y, %H:%M");
     let mut messages = vec![ModelMessage::new("system", format!("{}\n\nCurrent date and time: {today}.", state.system_prompt))];
-    messages.extend(state.history.lock().await.iter().flat_map(|s| s.model.iter().cloned()));
+    let history: Vec<StoredEntry> = match state.db.chat_history(owner.clone()).await {
+        Ok(h) => h,
+        Err(e) => {
+            send(StreamEvent::Error { message: format!("Couldn't load the conversation: {e}") });
+            return;
+        }
+    };
+    messages.extend(history.into_iter().flat_map(|s| s.model));
     messages.extend(user.model.iter().cloned());
 
     let tools = tool_definitions();
@@ -628,9 +617,7 @@ async fn run_chat(state: web::Data<AppState>, user: StoredEntry, think: bool, tx
                 return;
             }
             produced.push(ModelMessage::new("assistant", content));
-            let mut history = state.history.lock().await;
-            history.push(user);
-            history.push(StoredEntry {
+            let assistant = StoredEntry {
                 entry: ChatEntry {
                     role: Role::Assistant,
                     content: reply,
@@ -639,8 +626,11 @@ async fn run_chat(state: web::Data<AppState>, user: StoredEntry, think: bool, tx
                     thinking: (!thoughts.trim().is_empty()).then_some(thoughts),
                 },
                 model: produced,
-            });
-            drop(history);
+            };
+            if let Err(e) = state.db.append_chat(owner, vec![user, assistant]).await {
+                send(StreamEvent::Error { message: format!("The reply couldn't be saved: {e}") });
+                return;
+            }
             send(StreamEvent::Done);
             return;
         }
@@ -650,7 +640,7 @@ async fn run_chat(state: web::Data<AppState>, user: StoredEntry, think: bool, tx
         produced.push(call_message);
 
         for call in &calls {
-            let (name, result_for_model, tool_use) = run_tool(&state, call, context.clone()).await;
+            let (name, result_for_model, tool_use) = run_tool(&state, &owner, call, context.clone()).await;
             if let Some(t) = &tool_use {
                 if !send(StreamEvent::Tool { tool: t.clone() }) {
                     return;
@@ -764,7 +754,7 @@ async fn stream_round(
 
 /// Runs one tool call. Returns the tool name, the text the model sees, and
 /// what to show in the UI.
-async fn run_tool(state: &AppState, call: &Value, context: Option<String>) -> (String, String, Option<ToolUse>) {
+async fn run_tool(state: &AppState, owner: &Owner, call: &Value, context: Option<String>) -> (String, String, Option<ToolUse>) {
     let function = &call["function"];
     let name = function["name"].as_str().unwrap_or_default().to_string();
     // Arguments normally arrive as an object, but some models send a JSON string.
@@ -773,15 +763,15 @@ async fn run_tool(state: &AppState, call: &Value, context: Option<String>) -> (S
         other => other.clone(),
     };
     let (for_model, shown) = match name.as_str() {
-        "calculate" => tool_calculate(state, &args, context).await,
-        "search_notes" => tool_search_notes(state, &args).await,
-        "read_note" => tool_read_note(state, &args).await,
-        "create_note" => tool_create_note(state, &args).await,
-        "news_headlines" => tool_news_headlines(state, &args).await,
-        "read_article" => tool_read_article(state, &args).await,
-        "calendar_events" => tool_calendar_events(state, &args).await,
-        "add_event" => tool_add_event(state, &args).await,
-        "web_search" => tool_web_search(state, &args).await,
+        "calculate" => tool_calculate(state, owner, &args, context).await,
+        "search_notes" => tool_search_notes(state, owner, &args).await,
+        "read_note" => tool_read_note(state, owner, &args).await,
+        "create_note" => tool_create_note(state, owner, &args).await,
+        "news_headlines" => tool_news_headlines(state, owner, &args).await,
+        "read_article" => tool_read_article(state, owner, &args).await,
+        "calendar_events" => tool_calendar_events(state, owner, &args).await,
+        "add_event" => tool_add_event(state, owner, &args).await,
+        "web_search" => tool_web_search(state, owner, &args).await,
         _ => (
             format!(
                 "Error: there is no tool called '{name}'. The tools are calculate, search_notes, \
@@ -798,13 +788,15 @@ fn tool_use(tool: ToolKind, input: impl Into<String>, output: impl Into<String>,
     Some(ToolUse { tool, input: input.into(), output: output.into(), ok, link })
 }
 
-async fn tool_calculate(state: &AppState, args: &Value, context: Option<String>) -> (String, Option<ToolUse>) {
+async fn tool_calculate(state: &AppState, owner: &Owner, args: &Value, context: Option<String>) -> (String, Option<ToolUse>) {
     let Some(expression) = args["expression"].as_str().map(str::trim).filter(|e| !e.is_empty()) else {
         return ("Error: missing the `expression` argument, e.g. {\"expression\": \"13 * 50 / 60\"}.".into(), None);
     };
     match calc::evaluate_to_string(expression) {
         Ok(result) => {
-            state.record_calculation(expression.to_string(), result.clone(), CalcSource::Assistant, context).await;
+            if let Err(e) = state.record_calculation(owner.clone(), expression.to_string(), result.clone(), CalcSource::Assistant, context).await {
+                eprintln!("Couldn't save a calculation: {e}");
+            }
             (result.clone(), tool_use(ToolKind::Calculate, expression, result, true, None))
         }
         Err(e) => (
@@ -814,9 +806,9 @@ async fn tool_calculate(state: &AppState, args: &Value, context: Option<String>)
     }
 }
 
-async fn tool_search_notes(state: &AppState, args: &Value) -> (String, Option<ToolUse>) {
+async fn tool_search_notes(state: &AppState, owner: &Owner, args: &Value) -> (String, Option<ToolUse>) {
     let query = args["query"].as_str().unwrap_or_default().trim().to_string();
-    let notes = match state.db.all_notes().await {
+    let notes = match state.db.all_notes(owner.clone()).await {
         Ok(n) => n,
         Err(e) => return (format!("Error: {e}"), tool_use(ToolKind::SearchNotes, query, "failed", false, None)),
     };
@@ -859,13 +851,13 @@ async fn tool_search_notes(state: &AppState, args: &Value) -> (String, Option<To
     (for_model, tool_use(ToolKind::SearchNotes, shown_query, summary, true, None))
 }
 
-async fn tool_read_note(state: &AppState, args: &Value) -> (String, Option<ToolUse>) {
+async fn tool_read_note(state: &AppState, owner: &Owner, args: &Value) -> (String, Option<ToolUse>) {
     // Models send ids as numbers or as strings.
     let id = args["id"].as_i64().or_else(|| args["id"].as_str().and_then(|s| s.trim().parse().ok()));
     let Some(id) = id else {
         return ("Error: missing the note `id` (a number from search_notes).".into(), None);
     };
-    match state.db.get_note(id).await {
+    match state.db.get_note(owner.clone(), id).await {
         Ok(Some(n)) => {
             let title = if n.title.trim().is_empty() { "Untitled".to_string() } else { n.title.trim().to_string() };
             let mut body: String = n.body.chars().take(READ_NOTE_MAX_CHARS).collect();
@@ -883,17 +875,17 @@ async fn tool_read_note(state: &AppState, args: &Value) -> (String, Option<ToolU
     }
 }
 
-async fn tool_create_note(state: &AppState, args: &Value) -> (String, Option<ToolUse>) {
+async fn tool_create_note(state: &AppState, owner: &Owner, args: &Value) -> (String, Option<ToolUse>) {
     let title = args["title"].as_str().unwrap_or_default().trim().to_string();
     let body = args["body"].as_str().unwrap_or_default().to_string();
     if title.is_empty() && body.trim().is_empty() {
         return ("Error: give the note a `title` and a `body`.".into(), None);
     }
-    let created = match state.db.create_note().await {
+    let created = match state.db.create_note(owner.clone()).await {
         Ok(n) => n,
         Err(e) => return (format!("Error: {e}"), tool_use(ToolKind::CreateNote, title, "failed", false, None)),
     };
-    match state.db.save_note(created.id, title.clone(), body).await {
+    match state.db.save_note(owner.clone(), created.id, title.clone(), body).await {
         Ok(_) => {
             let shown = if title.is_empty() { "Untitled".to_string() } else { title };
             (
@@ -905,7 +897,7 @@ async fn tool_create_note(state: &AppState, args: &Value) -> (String, Option<Too
     }
 }
 
-async fn tool_news_headlines(state: &AppState, args: &Value) -> (String, Option<ToolUse>) {
+async fn tool_news_headlines(state: &AppState, owner: &Owner, args: &Value) -> (String, Option<ToolUse>) {
     let query = args["query"].as_str().unwrap_or_default().trim().to_string();
     let source = args["source"].as_str().unwrap_or_default().trim().to_string();
     let shown_input = match (query.is_empty(), source.is_empty()) {
@@ -917,7 +909,7 @@ async fn tool_news_headlines(state: &AppState, args: &Value) -> (String, Option<
     let fail = |e: String| (format!("Error: {e}"), tool_use(ToolKind::NewsHeadlines, shown_input.clone(), "failed", false, None));
 
     // Make "today's news" mean today: refresh feeds that are getting old.
-    let feeds = match state.db.feeds().await {
+    let feeds = match state.db.feeds(owner.id).await {
         Ok(f) => f,
         Err(e) => return fail(e),
     };
@@ -930,14 +922,14 @@ async fn tool_news_headlines(state: &AppState, args: &Value) -> (String, Option<
     let now = now_ms();
     if feeds.iter().any(|f| f.fetched_ms.is_none_or(|t| now - t > crate::news::STALE_AFTER_MS)) {
         if let Ok(_guard) = state.news_refresh.try_lock() {
-            let _ = crate::feeds::refresh_all(&state.db, &state.http).await;
+            let _ = crate::feeds::refresh_all(&state.db, owner.id, &state.http).await;
         } else {
             let _ = state.news_refresh.lock().await; // another refresh is running; wait for it
         }
     }
 
     // Which feed(s): match the source name loosely against titles and addresses.
-    let feeds = state.db.feeds().await.unwrap_or(feeds);
+    let feeds = state.db.feeds(owner.id).await.unwrap_or(feeds);
     let wanted: Option<Vec<i64>> = if source.is_empty() {
         None
     } else {
@@ -960,7 +952,7 @@ async fn tool_news_headlines(state: &AppState, args: &Value) -> (String, Option<
         Some(ids)
     };
 
-    let articles = match state.db.articles(None, false, 1000).await {
+    let articles = match state.db.articles(owner.id, None, false, 1000).await {
         Ok(a) => a,
         Err(e) => return fail(e),
     };
@@ -1005,12 +997,12 @@ async fn tool_news_headlines(state: &AppState, args: &Value) -> (String, Option<
     (out, tool_use(ToolKind::NewsHeadlines, shown_input, summary, true, None))
 }
 
-async fn tool_read_article(state: &AppState, args: &Value) -> (String, Option<ToolUse>) {
+async fn tool_read_article(state: &AppState, owner: &Owner, args: &Value) -> (String, Option<ToolUse>) {
     let id = args["id"].as_i64().or_else(|| args["id"].as_str().and_then(|s| s.trim().parse().ok()));
     let Some(id) = id else {
         return ("Error: missing the article `id` (a number from news_headlines).".into(), None);
     };
-    match state.db.open_article(id, false).await {
+    match state.db.open_article(owner.id, id, false).await {
         Ok(Some(a)) => {
             let text = crate::feeds::html_to_text(&a.content_html);
             let text = if text.trim().is_empty() { a.snippet.clone() } else { text };
@@ -1045,7 +1037,7 @@ async fn tool_read_article(state: &AppState, args: &Value) -> (String, Option<To
     }
 }
 
-async fn tool_calendar_events(state: &AppState, args: &Value) -> (String, Option<ToolUse>) {
+async fn tool_calendar_events(state: &AppState, owner: &Owner, args: &Value) -> (String, Option<ToolUse>) {
     let today = crate::calendar::today();
     let arg_date = |key: &str| args[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| (s.to_string(), Date::parse(s)));
     let from = match arg_date("from") {
@@ -1063,7 +1055,7 @@ async fn tool_calendar_events(state: &AppState, args: &Value) -> (String, Option
     let range = if from == to { from.long() } else { format!("{} to {}", from.long(), to.long()) };
     let link = Some(format!("/calendar/{from}"));
 
-    let events = match state.db.events_between(from.to_string(), to.to_string()).await {
+    let events = match state.db.events_between(owner.clone(), from.to_string(), to.to_string()).await {
         Ok(e) => e,
         Err(e) => return (format!("Error: {e}"), tool_use(ToolKind::CalendarEvents, range, "failed", false, None)),
     };
@@ -1090,7 +1082,7 @@ async fn tool_calendar_events(state: &AppState, args: &Value) -> (String, Option
     (out, tool_use(ToolKind::CalendarEvents, shown, count, true, link))
 }
 
-async fn tool_add_event(state: &AppState, args: &Value) -> (String, Option<ToolUse>) {
+async fn tool_add_event(state: &AppState, owner: &Owner, args: &Value) -> (String, Option<ToolUse>) {
     let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
     let opt = |key: &str| args[key].as_str().map(str::to_string).filter(|s| !s.trim().is_empty());
     let input = crate::calendar::EventInput {
@@ -1113,7 +1105,7 @@ async fn tool_add_event(state: &AppState, args: &Value) -> (String, Option<ToolU
         }
     };
     let date = checked.date.clone();
-    match state.db.save_event(checked).await {
+    match state.db.save_event(owner.clone(), checked).await {
         Ok(Some(e)) => {
             let day = Date::parse(&e.date).map(Date::long).unwrap_or(e.date.clone());
             (
@@ -1126,7 +1118,7 @@ async fn tool_add_event(state: &AppState, args: &Value) -> (String, Option<ToolU
     }
 }
 
-async fn tool_web_search(state: &AppState, args: &Value) -> (String, Option<ToolUse>) {
+async fn tool_web_search(state: &AppState, _owner: &Owner, args: &Value) -> (String, Option<ToolUse>) {
     let Some(query) = args["query"].as_str().map(str::trim).filter(|q| !q.is_empty()) else {
         return ("Error: missing the `query` argument, e.g. {\"query\": \"rust 1.92 release date\"}.".into(), None);
     };
