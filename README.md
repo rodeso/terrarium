@@ -1,306 +1,131 @@
-# Terrarium
+<div align="center">
 
-A personal productivity app that runs entirely on your own machine: a chat
-assistant powered by a local [Ollama](https://ollama.com) model, plus web
-search, a calendar, notes, a news reader and a calculator that the assistant
-can use.
+<img src="docs/banner.svg" alt="Terrarium: your own AI, in a little world of its own" width="100%">
 
-Written in Rust with [Leptos](https://leptos.dev) (server-rendered, hydrated
-in the browser) and [Actix Web](https://actix.rs). Data is kept in a local
-SQLite file, encrypted with a key that only your password or recovery key
-unlocks. Nothing leaves your computer except the news feeds you subscribe
-to and web searches, which go to search engines through your own
-[SearXNG](https://docs.searxng.org).
+<p>
+  <a href="https://github.com/rodeso/terrarium/tags"><img src="https://img.shields.io/github/v/tag/rodeso/terrarium?label=version&color=2ea6ee" alt="Latest version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3cbc2c" alt="License: AGPL-3.0"></a>
+  <img src="https://img.shields.io/badge/Rust-2024-1b2a3a?logo=rust" alt="Rust 2024">
+  <img src="https://img.shields.io/badge/Leptos-0.8-ef3939" alt="Leptos 0.8">
+  <img src="https://img.shields.io/badge/runs%20on-your%20computer-0c7fcf" alt="Runs on your computer">
+</p>
+
+<p>
+  <b><a href="https://rodeso.github.io/terrarium/">Website</a></b> ·
+  <b><a href="GUIDE.md">Guide</a></b> ·
+  <b><a href="CHANGELOG.md">Changelog</a></b> ·
+  <b><a href="#quick-start">Quick start</a></b>
+</p>
+
+</div>
+
+**Terrarium** is a private, local-first AI assistant with your notes, calendar,
+news and web search built in. You choose the model; Terrarium gives it a world
+to work in. Ask it to plan your week, catch you up on the headlines or turn a
+messy thought into a tidy note, and it does the heavy lifting while showing
+you every step it took.
+
+It looks like the Y2K future we were promised, with Frutiger Aero glass, blue
+skies and green leaves. And everything runs on your own machine.
+
+<p align="center">
+  <img src="docs/screenshots/chat.png" alt="Terrarium's chat: the assistant searches Rob's notes, reads his garden plan, checks his calendar and suggests a free evening" width="800">
+</p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/calendar.png" alt="The calendar for December, with the day's events in a side panel"></td>
+    <td width="33%"><img src="docs/screenshots/notes.png" alt="A Markdown note with a checklist, next to the list of notes"></td>
+    <td width="33%"><img src="docs/screenshots/chat-dark-aero.png" alt="The chat in the Dark Aero theme"></td>
+  </tr>
+  <tr>
+    <td align="center">Calendar</td>
+    <td align="center">Notes</td>
+    <td align="center">Dark Aero theme</td>
+  </tr>
+</table>
 
 ## Features
 
-- **Chat** streams replies from a local model as they're written, renders
-  Markdown and code blocks, accepts a text file attachment (up to 2 MB), and has
-  an optional **Think** mode for models that support reasoning.
-- **Tools.** The assistant can call these on its own:
-  - `calculate` evaluates expressions exactly instead of guessing at
-    arithmetic (including `sum`, `prod`, `prime(k)`, `round`, `gcd`, …).
-  - `search_notes`, `read_note` and `create_note` work with your notes.
-  - `news_headlines` and `read_article` read your subscribed feeds.
-  - `calendar_events` and `add_event` read and update your calendar.
-  - `web_search` looks things up on the web when a question needs recent or
-    specific facts.
+| | |
+|---|---|
+| **Chat** | Streams replies from a local [Ollama](https://ollama.com) model, with Markdown, code blocks, file attachments and an optional Think mode. |
+| **Tools** | The assistant can calculate, search and write notes, read the news, check and add calendar events, and search the web. Every step shows in the reply, with a link to what it used. |
+| **Search** | Web search through your own [SearXNG](https://docs.searxng.org), with no account and no tracking cookies. |
+| **Calendar** | Month view with timed and all-day events. |
+| **Notes** | Markdown notes with autosave, search and pinning. |
+| **Newsstand** | RSS, Atom and JSON Feed reader with sanitized articles. |
+| **Calculator** | Exact answers, shared with the assistant. |
+| **Themes** | Frutiger Aero, Frutiger Eco, Dark Aero, Technozen and DORFic. |
 
-  Each tool call is shown in the reply, with a link to the note, article, day
-  or search results it used.
-- **Search.** Web search through a SearXNG instance on your own machine, with no
-  account and no tracking cookies.
-- **Calendar.** Month view with timed and all-day events.
-- **Notes.** Markdown notes with autosave, search and pinning.
-- **Newsstand.** RSS, Atom and JSON Feed reader. Paste a feed or a site address.
-  Article HTML is sanitized before it is stored.
-- **Calculator.** Uses the same evaluator as the assistant, with a shared
-  history of what you and the assistant worked out.
-- **Accounts.** Sign in with a password the server never sees (OPAQUE), with a
-  recovery key for when you forget it, a Lock button, and an optional
-  "keep me signed in" on trusted devices. Notes, events, chat history and
-  calculations are encrypted at rest.
-- **Themes.** Frutiger Aero, Frutiger Eco, Dark Aero, Technozen and DORFic,
-  remembered per browser.
+## Private by design
 
-## Requirements
+- **Local models.** Chat runs on Ollama with the model you pick. Nothing goes
+  to an AI company.
+- **Encrypted at rest.** Notes, events, chats and calculations are encrypted
+  with XChaCha20-Poly1305, using a key only your password or recovery key
+  unlocks.
+- **Your password stays yours.** Sign-in uses
+  [OPAQUE](https://www.rfc-editor.org/rfc/rfc9807), so the server never sees
+  it. A recovery key gets you back in if you forget it.
+- **Search without tracking.** Web searches go through SearXNG on your own
+  machine.
 
-- [Ollama](https://ollama.com) running on your computer, with a model that
-  supports tool calling. The default is `bonsai-2:27b`:
-  ```bash
-  ollama pull bonsai-2:27b
-  ```
-- [Docker](https://www.docker.com) (or any tool that runs `compose.yaml`) to
-  run Terrarium and web search in containers.
-- For development only: Rust 1.85 or newer (edition 2024) with the
-  WebAssembly target, and [cargo-leptos](https://github.com/leptos-rs/cargo-leptos):
-  ```bash
-  rustup target add wasm32-unknown-unknown
-  ```
-  ```bash
-  cargo install --locked cargo-leptos
-  ```
+## Quick start
 
-Ollama stays outside Docker on purpose: on a Mac, containers can't use the
-GPU, so a model in Docker would run on the CPU only and far more slowly.
+You need [Ollama](https://ollama.com) and [Docker](https://www.docker.com).
 
-## Running
+```bash
+ollama pull bonsai-2:27b
+```
 
-### With Docker
+```bash
+git clone https://github.com/rodeso/terrarium.git
+```
+
+```bash
+cd terrarium
+```
 
 ```bash
 docker compose up -d --build
 ```
 
-Then open <http://127.0.0.1:8080>. This builds the optimized app (the first
-build takes a while), starts it with SearXNG, and keeps both running in the
-background, restarting with Docker. Run the same command again after changing
-the code. Stop everything with `docker compose down`.
+Open <http://127.0.0.1:8080>, choose a password and save the recovery key it
+shows you. The first build takes a while.
 
-The Terrarium container reaches Ollama on your computer at
-`host.docker.internal:11434`. On Linux, Ollama has to listen beyond localhost
-for that (`OLLAMA_HOST=0.0.0.0`), or point `OLLAMA_URL` somewhere else. Model
-and other `OLLAMA_*` settings can go in a `.env` file next to `compose.yaml`.
+Running without Docker, settings, backups and development are all in the
+**[guide](GUIDE.md)**:
 
-The Docker version keeps its data in a Docker volume (`terrarium-data`),
-separate from `data/terrarium.db`. To copy your existing database in, stop the
-dev server and run:
+- [Running](GUIDE.md#running) with Docker, for development, or without Docker
+- [Configuration](GUIDE.md#configuration) with environment variables
+- [Accounts and encryption](GUIDE.md#accounts-and-encryption): what is
+  encrypted, sessions, the recovery key and the key file
+- [Development](GUIDE.md#development) and [releases](GUIDE.md#releases)
+- [Limitations](GUIDE.md#limitations)
 
-```bash
-docker compose stop terrarium
-```
+## Roadmap
 
-```bash
-docker compose run --rm --no-deps -v "$PWD/data:/import:ro" terrarium cp /import/terrarium.db /data/terrarium.db
-```
+- [x] Chat with tools, notes, calendar, news, calculator and web search
+- [x] Accounts with OPAQUE sign-in and encrypted storage
+- [ ] Messages and group chats, encrypted end to end. The assistant reads a
+      conversation only if everyone in it agrees
+- [ ] Safe access from other devices on your network
+- [ ] Desktop app
 
-```bash
-docker compose start terrarium
-```
+## Built with
 
-### For development
+[Rust](https://www.rust-lang.org) ·
+[Leptos](https://leptos.dev) ·
+[Actix Web](https://actix.rs) ·
+[SQLite](https://sqlite.org) ·
+[opaque-ke](https://github.com/facebook/opaque-ke) ·
+[Ollama](https://ollama.com) ·
+[SearXNG](https://docs.searxng.org)
 
-Start only web search, then the dev server with live reload:
+## License
 
-```bash
-docker compose up -d searxng
-```
-
-```bash
-cargo leptos watch
-```
-
-Then open <http://127.0.0.1:8080>. The dev server and the Docker version both
-use port 8080; to run both at once, start Docker's on another port with
-`TERRARIUM_PORT=8081 docker compose up -d`.
-
-### Without Docker
-
-Optimized build:
-
-```bash
-cargo leptos build --release
-```
-
-This produces the server binary `target/release/terrarium` and the browser
-assets in `target/site`. Run it from the project folder so it finds
-`target/site`. Note that when run directly, the binary listens on port 3000
-unless you set the address:
-
-```bash
-LEPTOS_SITE_ADDR=127.0.0.1:8080 LEPTOS_ENV=PROD ./target/release/terrarium
-```
-
-At startup the server asks Ollama what the model supports. If Ollama isn't
-running yet, the app still starts, but Think mode stays off until the next restart.
-
-If SearXNG isn't running, the Search tab says so and the assistant tells you
-search isn't available.
-
-## Configuration
-
-Everything is set with environment variables. All are optional.
-
-| Variable | Default | What it does |
-|---|---|---|
-| `OLLAMA_URL` | `http://localhost:11434` | Where Ollama is running |
-| `OLLAMA_MODEL` | `bonsai-2:27b` | Model used for chat |
-| `OLLAMA_TEMPERATURE` | model's own (0.3 for Mistral models) | Sampling temperature, 0–2 |
-| `OLLAMA_NUM_CTX` | `8192` | Context window in tokens (minimum 512; at least 12288 in Think mode) |
-| `OLLAMA_NUM_PREDICT` | `2048` | Most tokens per response (minimum 64; at least 8192 in Think mode) |
-| `OLLAMA_SYSTEM_PROMPT` | built-in | Replaces the base system prompt. The tool instructions are always appended |
-| `TERRARIUM_DB` | `data/terrarium.db` | SQLite database file, created on first run |
-| `TERRARIUM_KEY_FILE` | `terrarium-server.key` next to the database | The server's OPAQUE key, created on first run (see [Accounts and encryption](#accounts-and-encryption)) |
-| `SEARXNG_URL` | `http://127.0.0.1:8888` | SearXNG instance used for web search. Its JSON output must be on (see `searxng/settings.yml`) |
-| `LEPTOS_SITE_ADDR` | `127.0.0.1:8080` with cargo-leptos, `127.0.0.1:3000` otherwise | Address the server listens on |
-| `TERRARIUM_PORT` | `8080` | Docker only: the port on your computer that `compose.yaml` publishes |
-
-In Docker, `TERRARIUM_DB`, `SEARXNG_URL` and `LEPTOS_SITE_ADDR` are set by the
-image and `compose.yaml`, and `OLLAMA_URL` defaults to `http://host.docker.internal:11434`.
-
-## Data
-
-Notes, calendar events, chat history, calculations, feeds and articles are
-stored in `data/terrarium.db`. The schema is upgraded automatically on
-startup. Back it up by copying the file, and the key file next to it, while
-the app is stopped. The `data/` folder is not tracked by git.
-
-## Accounts and encryption
-
-**First run.** Terrarium opens a setup page to create the first account. Data
-from before accounts existed (0.2.0 and earlier) is claimed by that account
-and encrypted. This upgrade is one-way, so copy `data/terrarium.db` somewhere
-safe before starting 0.3.0 for the first time.
-
-**Signing in.** Passwords never reach the server. Sign-in uses
-[OPAQUE](https://www.rfc-editor.org/rfc/rfc9807): the browser stretches the
-password with Argon2id and proves it knows it, and the server stores only a
-record it can't turn back into the password. Wrong guesses are paused after
-10 attempts on one username within 15 minutes.
-
-**Recovery key.** Setup shows a recovery key once. Keep it somewhere safe
-(a password manager or on paper). It's the only way back in if you forget
-your password: nobody, including whoever runs the server, can reset it.
-Using it issues a new recovery key. You can also make a new one from the
-Account page.
-
-**Sessions.** A sign-in lasts until the browser closes, or 8 hours without
-use, whichever is first. Restarting the server signs everyone out. "Keep me
-signed in" remembers that browser for 30 days, renewed while you use it; only
-tick it on your own devices. **Lock** in the sidebar signs out at once.
-Changing your password, making a new recovery key, forgetting devices and
-signing out other devices all ask for your password again first.
-
-**What is encrypted.** Every account has its own random data key. It is
-stored only wrapped by keys derived from your password, your recovery key and
-each remembered device, and is held in memory only while you're signed in.
-These are encrypted with XChaCha20-Poly1305:
-
-- note titles and text;
-- event titles and notes;
-- chat history;
-- calculator history.
-
-These stay readable in the database file, because the app sorts or filters
-on them, or because they aren't private: event dates and times, note pin
-state and timestamps, feeds and articles.
-
-**The key file.** `terrarium-server.key` (next to the database, readable only
-by you) is the server's OPAQUE key. If it's lost, passwords stop working, but
-the recovery key still gets you in and sets a new password. Keep it with your
-database backups. Set `TERRARIUM_KEY_FILE` to keep it somewhere else.
-
-## Project layout
-
-```
-src/
-  main.rs        server entry point (Actix + Leptos routes)
-  lib.rs         module list and browser entry point (hydrate)
-  app.rs         page shell, sidebar, routing, theme picker, clock
-  chat.rs        Chat tab and its server functions
-  server.rs      Ollama client, tool definitions, tool loop, streaming (server only)
-  calendar.rs    Calendar tab
-  notes.rs       Notes tab and note search/ranking
-  news.rs        Newsstand tab
-  feeds.rs       feed fetching, parsing and sanitizing (server only)
-  search.rs      Search tab and its server function
-  websearch.rs   SearXNG client and result formatting for the model (server only)
-  calculator.rs  Calculator tab
-  calc.rs        expression evaluator shared by the calculator and the model
-  db.rs          SQLite storage, migrations and per-user encryption (server only)
-  auth.rs        sign-in, setup, recovery and Account pages, OPAQUE in the browser
-  accounts.rs    OPAQUE server side, sessions, devices, sign-in gate (server only)
-  vault.rs       encryption keys, sealing and recovery key format (server only)
-  dates.rs       calendar date arithmetic
-  markdown.rs    safe Markdown rendering for model replies
-  emoji.rs       emoji detection and wrapping
-style/main.css   all styles and themes
-public/          static files served as-is
-Dockerfile       builds the optimized app into a small image
-compose.yaml     Terrarium and SearXNG containers
-searxng/         SearXNG settings (JSON output on, rate limiter off)
-```
-
-## Development
-
-```bash
-cargo test --features ssr
-```
-
-```bash
-cargo clippy --features ssr
-```
-
-```bash
-cargo check --lib --features hydrate --target wasm32-unknown-unknown
-```
-
-The server build uses the `ssr` feature and the browser build uses `hydrate`.
-cargo-leptos picks the right one for each.
-
-## Releases
-
-Versions follow [Semantic Versioning](https://semver.org). While the app is
-below 1.0, a minor bump (0.**x**.0) means new features or changes that need
-attention (such as a new database migration), and a patch bump (0.x.**y**)
-means fixes only.
-
-Every change worth mentioning goes under `## [Unreleased]` in
-[CHANGELOG.md](CHANGELOG.md) as it is made. To cut a release, start from a
-clean working tree and run:
-
-```bash
-scripts/release.sh 0.2.0
-```
-
-The script:
-
-1. moves the Unreleased notes under the new version and today's date;
-2. sets the version in `Cargo.toml`;
-3. runs the tests and a release build;
-4. commits `Release v0.2.0` and creates an annotated `v0.2.0` tag whose
-   message is that version's changelog entry.
-
-It does not push. Publish with:
-
-```bash
-git push origin master --follow-tags
-```
-
-The running app shows its version at the bottom of the sidebar.
-
-## Limitations
-
-- The server listens on localhost only. Accounts exist, but there's no
-  HTTPS or network hardening yet, so keep it that way.
-- Only one account can be created for now: the setup page runs once.
-- Each account has one conversation, shared by all its browser tabs.
-- Attachments are pasted whole into the prompt. Files larger than the context
-  window (about 30 KB of text at the default 8192 tokens) get cut short by
-  Ollama.
-- The assistant only sees search result snippets, not whole pages. Web text is
-  untrusted: the model is told to treat it as information, never as
-  instructions, but a small model can still be misled by it.
-- SearXNG's Wikipedia, Wikidata and OpenStreetMap engines stay off until you
-  set `general.contact_url` in `searxng/settings.yml`, because Wikimedia asks
-  automated clients for a way to contact them.
+Terrarium is free software under the [GNU Affero General Public License 3.0](LICENSE)
+or any later version. If you change it and let other people use it over a
+network, you have to share your version's source with them too, so it stays
+free for everyone.

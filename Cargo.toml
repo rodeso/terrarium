@@ -2,6 +2,10 @@
 name = "terrarium"
 version = "0.3.0"
 edition = "2024"
+description = "A private, local-first AI assistant with notes, calendar, news and web search built in"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/rodeso/terrarium"
+homepage = "https://rodeso.github.io/terrarium/"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

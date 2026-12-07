@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Terrarium's web server and browser assets. Used by compose.yaml; Ollama
-# runs outside this image (see README).
+# runs outside this image (see GUIDE.md).
 
 # ---- Build ----
 FROM rust:1.99-slim-trixie AS build

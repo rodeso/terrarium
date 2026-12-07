@@ -160,7 +160,12 @@ fn Sidebar() -> impl IntoView {
             <div class="sidebar-foot">
                 <AccountBox />
                 <Clock />
-                <div class="app-version">{concat!("Terrarium v", env!("CARGO_PKG_VERSION"))}</div>
+                <div class="app-version">
+                    // AGPL section 13: people using the app can get its source.
+                    <a href=env!("CARGO_PKG_REPOSITORY") target="_blank" rel="noopener" title="Source code (GNU AGPL 3.0)">
+                        {concat!("Terrarium v", env!("CARGO_PKG_VERSION"))}
+                    </a>
+                </div>
             </div>
         </nav>
     }

@@ -10,6 +10,23 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Added
+
+- Terrarium is now licensed under the GNU AGPL 3.0 or later (`LICENSE`).
+  The version at the bottom of the sidebar links to the source code.
+- Landing page for GitHub Pages in `docs/`.
+
+### Changed
+
+- The README is now a short overview with a banner and screenshots. The full
+  documentation moved to `GUIDE.md`.
+
+### Fixed
+
+- The calendar page stopped responding after it loaded: the day panel was
+  drawn differently on the server and in the browser. It now shows the
+  selected day's events again.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added

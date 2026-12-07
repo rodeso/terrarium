@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-label="Terrarium: your own AI, in a little world of its own">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1479c9"/>
+      <stop offset=".45" stop-color="#5cc0f7"/>
+      <stop offset=".8" stop-color="#bfeaff"/>
+      <stop offset="1" stop-color="#eefaff"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="1050" cy="40" r="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity=".95"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hill1" cx="380" cy="520" r="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c8ff9e"/>
+      <stop offset=".45" stop-color="#9be86a"/>
+      <stop offset=".75" stop-color="#4cbc3a"/>
+      <stop offset="1" stop-color="#2f9a2a"/>
+    </radialGradient>
+    <radialGradient id="hill2" cx="1080" cy="560" r="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b6f08e"/>
+      <stop offset=".6" stop-color="#5ccc45"/>
+      <stop offset="1" stop-color="#2f9a2a"/>
+    </radialGradient>
+    <radialGradient id="bubble" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff" stop-opacity=".04"/>
+      <stop offset=".72" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset=".9" stop-color="#fff" stop-opacity=".55"/>
+      <stop offset=".97" stop-color="#beebff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glint" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orb" cx=".5" cy="1.1" r=".9">
+      <stop offset="0" stop-color="#c8ff9e"/>
+      <stop offset=".3" stop-color="#a5f27f"/>
+      <stop offset=".65" stop-color="#3cbc2c"/>
+      <stop offset="1" stop-color="#1f8a1d"/>
+    </radialGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-30%" width="120%" height="160%">
+      <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#00326e" flood-opacity=".45"/>
+    </filter>
+    <symbol id="b" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="50" fill="url(#bubble)"/>
+      <ellipse cx="33" cy="29" rx="11" ry="8" fill="url(#glint)" transform="rotate(-30 33 29)"/>
+    </symbol>
+  </defs>
+
+  <rect width="1280" height="400" fill="url(#sky)"/>
+  <rect width="1280" height="400" fill="url(#sun)"/>
+
+  <use href="#b" x="70" y="40" width="70" height="70"/>
+  <use href="#b" x="230" y="210" width="36" height="36"/>
+  <use href="#b" x="980" y="150" width="130" height="130"/>
+  <use href="#b" x="1150" y="60" width="44" height="44"/>
+  <use href="#b" x="820" y="30" width="56" height="56"/>
+  <use href="#b" x="20" y="230" width="110" height="110"/>
+
+  <ellipse cx="380" cy="560" rx="760" ry="250" fill="url(#hill1)"/>
+  <ellipse cx="1080" cy="590" rx="560" ry="260" fill="url(#hill2)"/>
+
+  <g filter="url(#shadow)">
+    <circle cx="640" cy="118" r="44" fill="url(#orb)" stroke="#1a7417" stroke-width="2.5"/>
+    <ellipse cx="640" cy="98" rx="29" ry="17" fill="url(#shine)"/>
+  </g>
+
+  <g font-family="'Segoe UI', Frutiger, 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle" fill="#fff" filter="url(#shadow)">
+    <text x="640" y="245" font-size="88" font-weight="600" letter-spacing="-1.5">Terrarium</text>
+    <text x="640" y="296" font-size="28">Your own AI, in a little world of its own.</text>
+  </g>
+</svg>

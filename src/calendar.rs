@@ -178,7 +178,6 @@ pub fn CalendarPage() -> impl IntoView {
         (grid[0].to_string(), grid[41].to_string())
     });
     let events = Resource::new(move || (range.get(), reload.get()), |((from, to), _)| list_events(from, to));
-    let by_day: RwSignal<HashMap<String, Vec<Event>>> = RwSignal::new(HashMap::new());
 
     let panel = RwSignal::new(Panel::List);
     // Switching days closes any open form.
@@ -220,16 +219,15 @@ pub fn CalendarPage() -> impl IntoView {
                                 Ok(l) => l,
                                 Err(e) => return view! { <p class="notes-empty">{error_text(e)}</p> }.into_any(),
                             };
-                            let mut map: HashMap<String, Vec<Event>> = HashMap::new();
+                            let mut by_day: HashMap<String, Vec<Event>> = HashMap::new();
                             for e in list {
-                                map.entry(e.date.clone()).or_default().push(e);
+                                by_day.entry(e.date.clone()).or_default().push(e);
                             }
-                            by_day.set(map);
                             view! {
                                 <div class="month-grid" role="grid">
                                     {move || selected.get().month_grid().into_iter().map(|d| {
                                         let key = d.to_string();
-                                        let day_events = by_day.with(|m| m.get(&key).cloned().unwrap_or_default());
+                                        let day_events = by_day.get(&key).cloned().unwrap_or_default();
                                         let count = day_events.len();
                                         let more = count.saturating_sub(CHIPS_PER_DAY);
                                         let in_month = d.month == selected.get_untracked().month;
@@ -280,19 +278,20 @@ pub fn CalendarPage() -> impl IntoView {
                             />
                         }
                         .into_any(),
-                        Panel::List => {
-                            let key = selected.get().to_string();
-                            let list = by_day.with(|m| m.get(&key).cloned().unwrap_or_default());
-                            view! {
-                                <Show
-                                    when={
-                                        let empty = list.is_empty();
-                                        move || !empty
-                                    }
-                                    fallback=|| view! { <p class="day-empty">"Nothing planned."</p> }
-                                >
+                        // Reads the events itself, inside its own Suspense, so the
+                        // server and the browser render the same thing.
+                        Panel::List => view! {
+                            <Suspense fallback=|| ()>
+                                {move || {
+                                    let key = selected.get().to_string();
+                                    Suspend::new(async move {
+                                        let list: Vec<Event> = events.await.unwrap_or_default().into_iter().filter(|e| e.date == key).collect();
+                                        if list.is_empty() {
+                                            return view! { <p class="day-empty">"Nothing planned."</p> }.into_any();
+                                        }
+                                        view! {
                                     <ul class="day-events">
-                                        {list.clone().into_iter().map(|e| {
+                                        {list.into_iter().map(|e| {
                                             let input = EventInput::from_event(&e);
                                             view! {
                                                 <li>
@@ -308,11 +307,14 @@ pub fn CalendarPage() -> impl IntoView {
                                             }
                                         }).collect_view()}
                                     </ul>
-                                </Show>
-                                <button class="aero-btn add-event" on:click=move |_| new_event()>"+ Add event"</button>
-                            }
-                            .into_any()
+                                        }
+                                        .into_any()
+                                    })
+                                }}
+                            </Suspense>
+                            <button class="aero-btn add-event" on:click=move |_| new_event()>"+ Add event"</button>
                         }
+                        .into_any(),
                     }}
                 </aside>
             </div>

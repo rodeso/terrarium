@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terrarium · Your own AI, in a little world of its own</title>
+<meta name="description" content="A private, local-first AI assistant with your notes, calendar and news built in, wrapped in the optimism of Frutiger Aero.">
+<meta property="og:title" content="Terrarium">
+<meta property="og:description" content="Your own AI, in a little world of its own. A private, local-first assistant with notes, calendar, news and web search built in.">
+<meta name="theme-color" content="#1d8fe0">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+:root {
+  --sky-top: #1479c9; --sky-mid: #5cc0f7; --sky-low: #bfeaff; --horizon: #eefaff;
+  --grass-hi: #9be86a; --grass: #4cbc3a; --grass-deep: #2f9a2a;
+  --glass: rgba(255, 255, 255, 0.5); --glass-strong: rgba(255, 255, 255, 0.78); --glass-edge: rgba(255, 255, 255, 0.9);
+  --frame-line: rgba(18, 62, 108, 0.35);
+  --paper: #fff; --paper-tint: #f3f9ff; --line: #bcd5ee; --line-strong: #8fb4da;
+  --ink: #1b2a3a; --ink-soft: #445a72; --ink-heading: #15558c; --ink-strong: #10233a; --link: #0a5fb4;
+  --aqua-1: #7fd6ff; --aqua-2: #2ea6ee; --aqua-3: #0c7fcf;
+  --green-1: #a5f27f; --green-2: #3cbc2c; --green-3: #1f8a1d;
+  --select-top: #e3f1fe; --select-bot: #c3e0fc; --select-line: #7fb0e4;
+  --font: "Segoe UI", "Frutiger", "Frutiger Linotype", "Myriad Pro", "Helvetica Neue", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font: 16px/1.6 var(--font);
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--sky-top) 0, var(--sky-mid) 520px, var(--sky-low) 1100px, var(--horizon) 1600px, #f4fbff 100%);
+  background-color: var(--horizon);
+  overflow-x: hidden;
+}
+a { color: var(--link); }
+a:focus-visible, button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 4px #0a5fb4; }
+.wrap { width: min(1120px, 100% - 40px); margin: 0 auto; position: relative; z-index: 1; }
+
+/* Floating glass bubbles */
+.backdrop { position: absolute; inset: 0 0 auto; height: 1400px; pointer-events: none; overflow: hidden; z-index: 0; }
+.orb {
+  position: absolute; border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.95) 0 7%, rgba(255, 255, 255, 0) 18%),
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0.55) 68%, rgba(190, 235, 255, 0.25) 72%, rgba(255, 255, 255, 0) 73%);
+  animation: drift 26s ease-in-out infinite alternate;
+}
+.orb:nth-child(1) { width: 120px; height: 120px; left: 3%;  top: 520px; }
+.orb:nth-child(2) { width: 54px;  height: 54px;  left: 10%; top: 110px; animation-duration: 21s; }
+.orb:nth-child(3) { width: 210px; height: 210px; left: 78%; top: 440px; animation-duration: 32s; }
+.orb:nth-child(4) { width: 36px;  height: 36px;  left: 88%; top: 170px; animation-duration: 18s; }
+.orb:nth-child(5) { width: 80px;  height: 80px;  left: 62%; top: 40px;  animation-duration: 24s; }
+.orb:nth-child(6) { width: 28px;  height: 28px;  left: 28%; top: 300px; animation-duration: 16s; }
+.orb:nth-child(7) { width: 150px; height: 150px; left: 90%; top: 900px; animation-duration: 29s; }
+.orb:nth-child(8) { width: 66px;  height: 66px;  left: 6%;  top: 1050px; animation-duration: 27s; }
+@keyframes drift { from { transform: translate(0, 0); } to { transform: translate(24px, -36px); } }
+@media (prefers-reduced-motion: reduce) { .orb { animation: none; } html { scroll-behavior: auto; } }
+
+/* Top bar */
+.top { display: flex; align-items: center; gap: 12px; padding: 18px 0; }
+.brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-size: 19px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 40, 90, 0.5); }
+.brand img { width: 30px; height: 30px; }
+.top nav { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.top nav a { color: #fff; text-decoration: none; padding: 6px 12px; border-radius: 999px; text-shadow: 0 1px 2px rgba(0, 40, 90, 0.5); }
+.top nav a:hover { background: rgba(255, 255, 255, 0.2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5); }
+
+/* Hero */
+.hero { text-align: center; padding: 56px 0 36px; color: #fff; }
+.badge {
+  display: inline-block; font-size: 13px; padding: 3px 12px; border-radius: 999px; margin-bottom: 18px;
+  background: rgba(255, 255, 255, 0.2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  text-shadow: 0 1px 2px rgba(0, 40, 90, 0.5);
+}
+.hero h1 {
+  margin: 0; font-size: clamp(44px, 8vw, 84px); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em;
+  text-shadow: 0 2px 12px rgba(0, 50, 110, 0.45), 0 1px 2px rgba(0, 40, 90, 0.5);
+}
+.hero .tagline { margin: 14px auto 0; font-size: clamp(20px, 3vw, 27px); max-width: 32ch; text-shadow: 0 1px 4px rgba(0, 40, 90, 0.6); }
+.hero .lead { margin: 18px auto 0; max-width: 60ch; font-size: 17px; text-shadow: 0 1px 3px rgba(0, 40, 90, 0.7); }
+.actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 30px; }
+
+/* Glossy buttons */
+.btn {
+  position: relative; display: inline-flex; align-items: center; gap: 8px;
+  padding: 11px 24px; border-radius: 999px; font-size: 16px; font-weight: 600; text-decoration: none;
+  color: #fff; text-shadow: 0 1px 1px rgba(0, 60, 0, 0.5);
+  background: linear-gradient(180deg, #b9f78f 0%, var(--green-2) 50%, var(--green-3) 100%);
+  border: 1px solid #17701a;
+  box-shadow: 0 4px 14px rgba(0, 70, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  overflow: hidden;
+}
+.btn::before {
+  content: ""; position: absolute; left: 8px; right: 8px; top: 2px; height: 45%;
+  border-radius: 999px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.08));
+  pointer-events: none;
+}
+.btn:hover { filter: brightness(1.06) saturate(1.1); }
+.btn.aqua { background: linear-gradient(180deg, #a6e6ff 0%, var(--aqua-2) 50%, var(--aqua-3) 100%); border-color: #0b62a3; text-shadow: 0 1px 1px rgba(0, 50, 110, 0.5); box-shadow: 0 4px 14px rgba(0, 50, 120, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.7); }
+
+/* App window mockup */
+.window {
+  margin: 44px auto 0; max-width: 980px; border-radius: 10px; padding: 0 8px 8px; text-align: left;
+  background: linear-gradient(180deg, var(--glass-strong) 0%, var(--glass) 120px);
+  backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 0 0 1px var(--frame-line), 0 30px 70px rgba(0, 48, 96, 0.35), 0 2px 8px rgba(0, 48, 96, 0.2), inset 0 1px 0 #fff;
+  color: var(--ink); font-size: 14px;
+}
+.titlebar { height: 38px; display: flex; align-items: center; gap: 8px; padding-left: 6px; }
+.titlebar b { font-weight: 400; color: var(--ink-strong); text-shadow: 0 0 10px #fff, 0 0 6px #fff; }
+.dot { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 50% 22%, rgba(255, 255, 255, 0.95) 0 22%, rgba(255, 255, 255, 0) 48%), radial-gradient(circle at 50% 100%, var(--green-1), var(--green-2) 55%, var(--green-3)); box-shadow: 0 0 0 1px rgba(20, 90, 20, 0.45); }
+.titlebar .theme { margin-left: auto; margin-right: 4px; font-size: 12.5px; padding: 3px 10px; border-radius: 3px; border: 1px solid #7a8a9c; background: linear-gradient(180deg, #f6f6f6, #e6e6e6 50%, #d6d6d6); }
+.win-body { display: grid; grid-template-columns: 190px 1fr; gap: 8px; height: 420px; }
+.side { border-radius: 6px; padding: 10px 8px; background: linear-gradient(180deg, rgba(250, 253, 255, 0.95), rgba(226, 239, 251, 0.92)); border: 1px solid var(--line-strong); display: flex; flex-direction: column; gap: 2px; }
+.side .h { font-size: 11.5px; color: var(--ink-soft); padding: 0 8px 4px; }
+.side span { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid transparent; border-radius: 3px; }
+.side span.on { background: linear-gradient(180deg, var(--select-top), var(--select-bot)); border-color: var(--select-line); }
+.side .foot { margin-top: auto; border-top: 1px solid var(--line); padding: 8px 8px 0; font-size: 11.5px; color: var(--ink-soft); }
+.side .foot strong { display: block; font-size: 20px; font-weight: 400; color: var(--ink-strong); }
+.pane { border-radius: 6px; background: var(--paper); border: 1px solid var(--line-strong); padding: 22px 24px; overflow: hidden; display: flex; flex-direction: column; gap: 16px; }
+.bubble-user {
+  align-self: flex-end; max-width: 78%; padding: 9px 15px 10px; color: #fff; border-radius: 16px 16px 4px 16px;
+  text-shadow: 0 1px 1px rgba(0, 60, 120, 0.45);
+  background: linear-gradient(180deg, #6dcfff 0%, var(--aqua-2) 55%, #1b8fdc 100%); border: 1px solid #1679c0;
+  box-shadow: 0 2px 6px rgba(10, 100, 180, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.reply { display: flex; gap: 10px; }
+.avatar { flex: none; width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle at 50% 22%, rgba(255, 255, 255, 0.95) 0 22%, rgba(255, 255, 255, 0) 48%), radial-gradient(circle at 50% 100%, var(--aqua-1), var(--aqua-2) 60%, var(--aqua-3)); box-shadow: 0 0 0 1px rgba(10, 80, 150, 0.45); }
+.reply p { margin: 0 0 8px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; font-size: 12.5px; color: var(--ink);
+  border-radius: 4px; border: 1px solid #a6cdf2;
+  background: linear-gradient(180deg, #fdfeff 0%, #ecf4fc 48%, #dde9f7 52%, #e8f1fb 100%);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0, 50, 110, 0.08);
+}
+.chip .q { color: var(--ink-soft); }
+.reply ul { margin: 0; padding-left: 20px; }
+.composer { margin-top: auto; border: 1px solid #a3b8cf; border-radius: 6px; padding: 10px 12px; color: #7b8ea3; display: flex; justify-content: space-between; align-items: center; }
+.composer i { font-style: normal; width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle at 50% 110%, #c6f4ff 0%, var(--aqua-1) 45%, var(--aqua-2) 100%); border: 1px solid var(--aqua-3); }
+
+
+/* Icons drawn with CSS, as in the app (style/main.css) */
+.nav-icon { display: block; width: 20px; height: 20px; flex: none; border-radius: 5px; position: relative; }
+.icon-chat {
+  background: radial-gradient(ellipse 70% 45% at 50% 18%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 70%), linear-gradient(180deg, var(--aqua-1), var(--aqua-2) 60%, var(--aqua-3));
+  border-radius: 50% 50% 50% 12%;
+  box-shadow: 0 0 0 1px rgba(8, 92, 160, 0.5), 0 1px 2px rgba(0, 50, 100, 0.3);
+}
+.icon-calc {
+  border-radius: 4px;
+  background: radial-gradient(circle, #4b6d8f 0 1.2px, transparent 1.6px) 4px 10px / 4px 4px, linear-gradient(180deg, #e9fbff, #b9e4f7) 4px 3px / 12px 5px no-repeat, linear-gradient(180deg, #f4f7fa 0%, #d5dde6 100%);
+  box-shadow: 0 0 0 1px rgba(60, 90, 120, 0.55), inset 0 1px 0 #fff, 0 1px 2px rgba(0, 40, 80, 0.25);
+}
+.icon-notes {
+  border-radius: 2px 2px 7px 2px;
+  background: linear-gradient(315deg, #e7c84d 0 4px, rgba(0, 0, 0, 0) 4.5px), repeating-linear-gradient(180deg, transparent 0 4px, rgba(170, 130, 30, 0.35) 4px 5px) 3px 6px / 14px 11px no-repeat, linear-gradient(180deg, #fffbd8, #ffe98a);
+  box-shadow: 0 0 0 1px rgba(150, 115, 20, 0.55), inset 0 1px 0 #fff, 0 1px 2px rgba(80, 60, 0, 0.25);
+}
+.icon-news {
+  border-radius: 2px;
+  background: linear-gradient(180deg, #3b6189, #2a4a6e) 3px 3px / 14px 3px no-repeat, repeating-linear-gradient(180deg, rgba(60, 90, 120, 0.55) 0 1px, transparent 1px 3px) 3px 8px / 6px 9px no-repeat, repeating-linear-gradient(180deg, rgba(60, 90, 120, 0.55) 0 1px, transparent 1px 3px) 11px 8px / 6px 9px no-repeat, linear-gradient(180deg, #ffffff, #e9eef4);
+  box-shadow: 0 0 0 1px rgba(60, 90, 120, 0.55), inset 0 1px 0 #fff, 0 1px 2px rgba(0, 40, 80, 0.25);
+}
+.icon-calendar, .tool-icon-calendar {
+  border-radius: 3px;
+  background: linear-gradient(180deg, #f27a63, #d8452e) 0 0 / 100% 6px no-repeat, radial-gradient(circle, rgba(60, 90, 120, 0.6) 0 0.9px, transparent 1.2px) 3px 9px / 3.6px 3.4px, linear-gradient(180deg, #ffffff, #e9eef4);
+  box-shadow: 0 0 0 1px rgba(120, 50, 40, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 1px 2px rgba(0, 40, 80, 0.25);
+}
+.tool-icon-calendar { display: block; width: 15px; height: 15px; flex: none; }
+.tool-icon-notes {
+  display: block; width: 15px; height: 16px; flex: none; border-radius: 1px 1px 5px 1px;
+  background: linear-gradient(315deg, #e7c84d 0 3px, rgba(0, 0, 0, 0) 3.5px), repeating-linear-gradient(180deg, transparent 0 3px, rgba(170, 130, 30, 0.4) 3px 4px) 2px 5px / 11px 9px no-repeat, linear-gradient(180deg, #fffbd8, #ffe98a);
+  box-shadow: 0 0 0 1px rgba(150, 115, 20, 0.55), inset 0 1px 0 #fff;
+}
+/* Magnifying glass: a glass lens (::before) and a metal handle (::after) */
+.icon-search::before, .icon-search::after, .icon-computer::before, .icon-lock::before, .icon-lock::after, .icon-key::before, .icon-key::after { content: ""; position: absolute; box-sizing: border-box; }
+.icon-search::before {
+  left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #4a6d90;
+  background: radial-gradient(ellipse 70% 45% at 50% 22%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 70%), radial-gradient(circle at 50% 110%, #c6f4ff 0%, var(--aqua-1) 45%, var(--aqua-2) 100%);
+  box-shadow: 0 1px 2px rgba(0, 40, 80, 0.3);
+}
+.icon-search::after { left: 14.5px; top: 11.5px; width: 3.5px; height: 8px; border-radius: 2px; background: linear-gradient(90deg, #34506e, #7d9cbb 50%, #34506e); transform: rotate(-45deg); }
+/* Computer: a glass screen on a metal stand */
+.icon-computer { border-radius: 0; background: linear-gradient(180deg, #9bb4cc, #4a6d90) 5px 17px / 10px 2px no-repeat, linear-gradient(90deg, #4a6d90, #9bb4cc, #4a6d90) 8.5px 13px / 3px 5px no-repeat; }
+.icon-computer::before {
+  left: 0; top: 1px; width: 20px; height: 13px; border-radius: 3px; border: 1.5px solid #4a6d90;
+  background: radial-gradient(ellipse 80% 50% at 50% 10%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 70%), radial-gradient(circle at 50% 120%, var(--green-1), #7fd6ff 55%, var(--aqua-2));
+  box-shadow: 0 1px 2px rgba(0, 40, 80, 0.3);
+}
+/* Padlock: a steel shackle and a golden body with a keyhole */
+.icon-lock { border-radius: 0; }
+.icon-lock::before { left: 4.5px; top: 0; width: 11px; height: 12px; border: 2.5px solid #7d8fa3; border-bottom: 0; border-radius: 6px 6px 0 0; }
+.icon-lock::after {
+  left: 2px; top: 8px; width: 16px; height: 12px; border-radius: 3px;
+  background: radial-gradient(circle at 50% 38%, #6b4a00 0 1.7px, transparent 2.1px), linear-gradient(#6b4a00, #6b4a00) 7.25px 4.5px / 1.5px 4px no-repeat, radial-gradient(ellipse 80% 45% at 50% 12%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 70%), linear-gradient(180deg, #ffe58a, #f2c230 55%, #cf9a12);
+  box-shadow: 0 0 0 1px rgba(130, 90, 0, 0.6), 0 1px 2px rgba(80, 60, 0, 0.3);
+}
+/* Key: a golden ring and a toothed shaft */
+.icon-key { border-radius: 0; background: linear-gradient(#c99512, #c99512) 13px 11px / 2px 4px no-repeat, linear-gradient(#c99512, #c99512) 16.5px 11px / 2px 5px no-repeat; }
+.icon-key::before {
+  left: 0; top: 4px; width: 11px; height: 11px; border-radius: 50%; border: 3px solid #e2b22a;
+  box-shadow: 0 0 0 1px rgba(130, 90, 0, 0.55), inset 0 0 0 1px rgba(130, 90, 0, 0.45);
+  background: radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.5), transparent 60%);
+}
+.icon-key::after { left: 10px; top: 8px; width: 10px; height: 3.5px; border-radius: 0 2px 2px 0; background: linear-gradient(180deg, #ffe58a, #e2b22a 55%, #c99512); box-shadow: 0 0 0 1px rgba(130, 90, 0, 0.5); }
+
+/* Sections */
+section.block { padding: 72px 0 0; }
+.block h2 { margin: 0 0 8px; font-size: clamp(28px, 4vw, 38px); font-weight: 600; color: var(--ink-heading); letter-spacing: -0.01em; text-align: center; }
+.block .intro { margin: 0 auto 32px; max-width: 62ch; text-align: center; color: var(--ink-soft); font-size: 17px; }
+.panel {
+  border-radius: 12px; padding: 22px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(240, 248, 255, 0.78));
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 0 0 1px rgba(18, 62, 108, 0.16), 0 10px 30px rgba(0, 48, 96, 0.14), inset 0 1px 0 #fff;
+}
+.grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.grid.four { grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 1000px) { .grid.four { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 560px) { .grid.four { grid-template-columns: 1fr; } }
+.card h3 { margin: 10px 0 4px; font-size: 18px; color: var(--ink-strong); }
+.card p { margin: 0; color: var(--ink-soft); font-size: 15px; }
+.icon {
+  width: 52px; height: 52px; border-radius: 12px; display: grid; place-items: center;
+  background: linear-gradient(180deg, #ffffff, #e3f1fe);
+  box-shadow: 0 0 0 1px #a6cdf2, 0 3px 8px rgba(0, 60, 120, 0.15), inset 0 1px 0 #fff;
+}
+.icon.green { background: linear-gradient(180deg, #ffffff, #e6f8dc); box-shadow: 0 0 0 1px #9fd78a, 0 3px 8px rgba(0, 70, 0, 0.12), inset 0 1px 0 #fff; }
+.icon .nav-icon { transform: scale(1.6); }
+
+/* Themes */
+.themes { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+@media (min-width: 760px) { .themes { grid-template-columns: repeat(5, 1fr); } }
+.theme-card { text-align: center; padding: 14px; }
+.theme-card b { display: block; margin-top: 10px; color: var(--ink-strong); }
+.theme-card small { color: var(--ink-soft); font-size: 13.5px; }
+.preview { position: relative; height: 96px; border-radius: 8px; overflow: hidden; background: var(--pv-bg); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.4); }
+.preview i { position: absolute; display: block; }
+.preview i:nth-child(1) { left: 16%; right: 16%; top: 18%; bottom: 14%; border-radius: 5px; background: var(--pv-win); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.16); }
+.preview i:nth-child(2) { right: 24%; top: 32%; width: 30%; height: 14px; border-radius: 8px; background: var(--pv-accent); }
+.preview i:nth-child(3) { left: 24%; bottom: 26%; width: 18px; height: 18px; border-radius: 50%; background: var(--pv-accent-2); }
+.preview-aero { --pv-bg: radial-gradient(ellipse 120% 50% at 30% 115%, #7ed957 0 50%, transparent 51%), linear-gradient(180deg, #1d8fe0, #8fd6fb 70%, #eefaff); --pv-win: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(225, 240, 252, 0.85)); --pv-accent: linear-gradient(180deg, #6dcfff, #1b8fdc); --pv-accent-2: radial-gradient(circle at 50% 100%, #a5f27f, #1f8a1d); }
+.preview-eco { --pv-bg: radial-gradient(ellipse 130% 55% at 25% 118%, #6cc14a 0 50%, transparent 51%), linear-gradient(180deg, #8fd8c8, #eaf8e4); --pv-win: linear-gradient(180deg, rgba(255, 255, 250, 0.94), rgba(232, 245, 222, 0.88)); --pv-accent: linear-gradient(180deg, #9fe87a, #2f9a2a); --pv-accent-2: radial-gradient(circle at 50% 100%, #9fe8d8, #198a77); }
+.preview-dark-aero { --pv-bg: radial-gradient(ellipse 80% 40% at 30% 70%, rgba(40, 220, 180, 0.55), transparent 70%), linear-gradient(160deg, #02060d, #061428 50%, #04223a); --pv-win: linear-gradient(180deg, rgba(50, 70, 100, 0.9), rgba(14, 22, 34, 0.95)); --pv-accent: linear-gradient(180deg, #3fd0ff, #0a5fae); --pv-accent-2: radial-gradient(circle at 50% 100%, #b6ff7a, #1a8a24); }
+.preview-technozen { --pv-bg: repeating-radial-gradient(circle at 80% 85%, transparent 0 5px, rgba(80, 170, 190, 0.25) 5px 6px), linear-gradient(180deg, #f4f7f9, #dfe7ec); --pv-win: rgba(255, 255, 255, 0.92); --pv-accent: linear-gradient(180deg, #7ee0e8, #2196a6); --pv-accent-2: radial-gradient(circle at 40% 35%, #fff, #b9c5ce); }
+.preview-dorfic { --pv-bg: linear-gradient(115deg, transparent 58%, #ff7a1c 58% 64%, transparent 64%), linear-gradient(180deg, #f7f7f6, #d9dcdf); --pv-win: rgba(255, 255, 255, 0.95); --pv-accent: linear-gradient(180deg, #ffab5e, #e85d0c); --pv-accent-2: radial-gradient(circle at 50% 100%, #c9d1d8, #56616c); }
+
+/* Get started */
+.steps { counter-reset: step; display: grid; gap: 18px; }
+.step { display: grid; grid-template-columns: 44px 1fr; gap: 16px; align-items: start; }
+.step::before {
+  counter-increment: step; content: counter(step);
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 18px; color: #fff;
+  text-shadow: 0 1px 1px rgba(0, 50, 110, 0.5);
+  background: radial-gradient(circle at 50% 18%, rgba(255, 255, 255, 0.85) 0 22%, rgba(255, 255, 255, 0) 50%), radial-gradient(circle at 50% 100%, var(--aqua-1), var(--aqua-2) 60%, var(--aqua-3));
+  box-shadow: 0 0 0 1px rgba(10, 80, 150, 0.45);
+}
+.step > div { min-width: 0; }
+.step h3 { margin: 8px 0 6px; font-size: 18px; color: var(--ink-strong); }
+.step p { margin: 0 0 8px; color: var(--ink-soft); }
+pre { margin: 0; padding: 12px 14px; border-radius: 6px; overflow-x: auto; background: #10233a; color: #dff1ff; font: 14px/1.5 var(--mono); border: 1px solid #0a1828; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+code { font-family: var(--mono); font-size: 0.92em; }
+p code { background: #e6f1fc; padding: 1px 5px; border-radius: 4px; }
+
+/* Roadmap */
+.roadmap { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+.roadmap .when { display: inline-block; font-size: 12.5px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: #e3f1fe; color: var(--ink-heading); border: 1px solid #a6cdf2; }
+.roadmap .when.now { background: #e6f8dc; color: #1c6b19; border-color: #9fd78a; }
+
+/* Footer on the grass */
+footer {
+  margin-top: 96px; padding: 120px 0 34px; color: #fff; text-align: center;
+  background:
+    radial-gradient(ellipse 120% 120% at 30% 100%, var(--grass-hi) 0%, var(--grass) 45%, var(--grass-deep) 70%, transparent 71%),
+    radial-gradient(ellipse 100% 110% at 85% 105%, #b6f08e 0%, #5ccc45 45%, #2f9a2a 66%, transparent 67%);
+  text-shadow: 0 1px 2px rgba(0, 50, 0, 0.6);
+}
+footer .final { font-size: clamp(22px, 3vw, 30px); font-weight: 600; margin: 0 0 18px; }
+footer small { display: block; margin-top: 28px; opacity: 0.95; }
+footer a { color: #fff; }
+
+@media (max-width: 760px) {
+  .win-body { grid-template-columns: 1fr; height: auto; }
+  .side { display: none; }
+  .pane { min-height: 380px; padding: 16px; }
+  .top nav a:not(.gh) { display: none; }
+  .hero { padding-top: 28px; }
+}
+</style>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"><span class="orb"></span><span class="orb"></span><span class="orb"></span><span class="orb"></span><span class="orb"></span><span class="orb"></span><span class="orb"></span><span class="orb"></span></div>
+
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#"><img src="favicon.svg" alt="">Terrarium</a>
+    <nav aria-label="Page">
+      <a href="#features">Features</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#start">Get started</a>
+      <a class="gh" href="https://github.com/rodeso/terrarium">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <span class="badge">v0.3.1 · Free and open source</span>
+      <h1>Terrarium</h1>
+      <p class="tagline">Your own AI, in a little world of its own.</p>
+      <p class="lead">A private assistant that runs on your computer, with your notes, calendar, news and web search built in. You choose the model. Terrarium gives it a world to work in.</p>
+      <div class="actions">
+        <a class="btn" href="#start">Get started</a>
+        <a class="btn aqua" href="https://github.com/rodeso/terrarium">View on GitHub</a>
+      </div>
+
+      <div class="window" role="img" aria-label="The Terrarium window: a glass frame with an Apps sidebar and a chat where the assistant checks the calendar and notes to plan the week">
+        <div class="titlebar"><span class="dot"></span><b>Terrarium</b><span class="theme">Theme</span></div>
+        <div class="win-body">
+          <div class="side">
+            <div class="h">Apps</div>
+            <span class="on"><i class="nav-icon icon-chat"></i>Chat</span><span><i class="nav-icon icon-search"></i>Search</span><span><i class="nav-icon icon-calendar"></i>Calendar</span><span><i class="nav-icon icon-notes"></i>Notes</span><span><i class="nav-icon icon-news"></i>Newsstand</span><span><i class="nav-icon icon-calc"></i>Calculator</span>
+            <div class="foot"><strong>09:41</strong>Monday, 7 December<br>Terrarium v0.3.1</div>
+          </div>
+          <div class="pane">
+            <div class="bubble-user">Plan my week. Remember I'm at the dentist on Thursday at 3.</div>
+            <div class="reply">
+              <span class="avatar"></span>
+              <div>
+                <div class="chips"><span class="chip"><i class="tool-icon-calendar"></i>Calendar <span class="q">“this week”</span> → <b>2 events</b></span><span class="chip"><i class="tool-icon-notes"></i>Searched notes <span class="q">“garden”</span> → <b>1 note</b></span><span class="chip"><i class="tool-icon-calendar"></i>Added event <span class="q">“Dentist”</span></span></div>
+                <p>I added the dentist on Thursday at 15:00 and planned around it:</p>
+                <ul>
+                  <li><b>Mon–Tue:</b> finish the garden plan from your notes</li>
+                  <li><b>Wed:</b> book club at 19:00 (already on your calendar)</li>
+                  <li><b>Thu:</b> light morning, dentist at 15:00</li>
+                </ul>
+              </div>
+            </div>
+            <div class="composer">Ask anything…<i></i></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="features">
+      <h2>Everything connected</h2>
+      <p class="intro">Your apps live in one place, and the assistant can use all of them. Every step it takes shows up in the reply, with a link to the note, article or day it used.</p>
+      <div class="grid">
+        <div class="panel card"><div class="icon"><i class="nav-icon icon-chat"></i></div><h3>Chat</h3><p>Streams replies from your local model, with Markdown, code blocks, file attachments and an optional Think mode.</p></div>
+        <div class="panel card"><div class="icon"><i class="nav-icon icon-search"></i></div><h3>Search</h3><p>Web search through your own SearXNG, with no account and no tracking cookies. The assistant can look things up too.</p></div>
+        <div class="panel card"><div class="icon"><i class="nav-icon icon-calendar"></i></div><h3>Calendar</h3><p>A month view with timed and all-day events. Ask the assistant what's coming up, or to add something.</p></div>
+        <div class="panel card"><div class="icon"><i class="nav-icon icon-notes"></i></div><h3>Notes</h3><p>Markdown notes with autosave, search and pinning. The assistant can find, read and write them for you.</p></div>
+        <div class="panel card"><div class="icon"><i class="nav-icon icon-news"></i></div><h3>Newsstand</h3><p>An RSS, Atom and JSON Feed reader. Paste a site, and ask for a summary of today's headlines.</p></div>
+        <div class="panel card"><div class="icon"><i class="nav-icon icon-calc"></i></div><h3>Calculator</h3><p>Exact answers instead of guesses. You and the assistant share the same calculator and history.</p></div>
+      </div>
+    </section>
+
+    <section class="block" id="privacy">
+      <h2>Private by design</h2>
+      <p class="intro">Everything runs on your machine. None of it goes to an AI company.</p>
+      <div class="grid four">
+        <div class="panel card"><div class="icon green"><i class="nav-icon icon-computer"></i></div><h3>Local models</h3><p>Chat runs on <a href="https://ollama.com">Ollama</a> with the model you pick. Your prompts never leave your computer.</p></div>
+        <div class="panel card"><div class="icon green"><i class="nav-icon icon-lock"></i></div><h3>Encrypted at rest</h3><p>Notes, events, chats and calculations are encrypted with a key that only your password or recovery key unlocks.</p></div>
+        <div class="panel card"><div class="icon green"><i class="nav-icon icon-key"></i></div><h3>Passwords stay yours</h3><p>Sign-in uses OPAQUE, so the server never sees your password. A recovery key gets you back in if you forget it.</p></div>
+        <div class="panel card"><div class="icon green"><i class="nav-icon icon-search"></i></div><h3>Search without tracking</h3><p>Web searches go through SearXNG on your own machine. Search engines see a query, not you.</p></div>
+      </div>
+    </section>
+
+    <section class="block" id="themes">
+      <h2>Five worlds to live in</h2>
+      <p class="intro">The Y2K future we were promised: glass, blue skies and green leaves. Or something calmer.</p>
+      <div class="themes">
+        <div class="panel theme-card"><div class="preview preview-aero"><i></i><i></i><i></i></div><b>Frutiger Aero</b><small>Sky, grass and glossy glass</small></div>
+        <div class="panel theme-card"><div class="preview preview-eco"><i></i><i></i><i></i></div><b>Frutiger Eco</b><small>Leaves, dew drops and daylight</small></div>
+        <div class="panel theme-card"><div class="preview preview-dark-aero"><i></i><i></i><i></i></div><b>Dark Aero</b><small>Black glass and aurora glow</small></div>
+        <div class="panel theme-card"><div class="preview preview-technozen"><i></i><i></i><i></i></div><b>Technozen</b><small>Silver calm and still water</small></div>
+        <div class="panel theme-card"><div class="preview preview-dorfic"><i></i><i></i><i></i></div><b>DORFic</b><small>White steel with orange accents</small></div>
+      </div>
+    </section>
+
+    <section class="block" id="start">
+      <h2>Get started</h2>
+      <p class="intro">You need <a href="https://ollama.com">Ollama</a> and <a href="https://www.docker.com">Docker</a>. The default model is large, so it runs best on a computer with plenty of memory.</p>
+      <div class="panel steps">
+        <div class="step"><div><h3>Get a model</h3><p>Install Ollama, then download the default model (or set <code>OLLAMA_MODEL</code> to another one that supports tools).</p><pre>ollama pull bonsai-2:27b</pre></div></div>
+        <div class="step"><div><h3>Download Terrarium</h3><pre>git clone https://github.com/rodeso/terrarium.git
+cd terrarium</pre></div></div>
+        <div class="step"><div><h3>Start it</h3><p>This builds the app and starts it with web search. The first build takes a while.</p><pre>docker compose up -d --build</pre></div></div>
+        <div class="step"><div><h3>Create your account</h3><p>Open <code>http://127.0.0.1:8080</code>, choose a password and save the recovery key it shows you. That's it.</p></div></div>
+      </div>
+      <p class="intro" style="margin-top: 20px">More options, settings and development setup are in the <a href="https://github.com/rodeso/terrarium/blob/master/GUIDE.md">guide</a>.</p>
+    </section>
+
+    <section class="block" id="next">
+      <h2>What's next</h2>
+      <p class="intro">Terrarium is young and growing.</p>
+      <div class="roadmap">
+        <div class="panel card"><span class="when now">Now</span><h3>Your own assistant</h3><p>Chat, notes, calendar, news, search and a calculator, with accounts and encryption.</p></div>
+        <div class="panel card"><span class="when">Next</span><h3>Messages and group chats</h3><p>Encrypted end to end, so you can work with the people you trust. The assistant reads a conversation only if everyone in it agrees.</p></div>
+        <div class="panel card"><span class="when">Later</span><h3>Everywhere you are</h3><p>Safe access from other devices on your network, and a desktop app.</p></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <p class="final">A small world where everything works together.</p>
+    <a class="btn aqua" href="https://github.com/rodeso/terrarium">Get Terrarium on GitHub</a>
+    <small>Terrarium v0.3.1 · Free software under the <a href="https://github.com/rodeso/terrarium/blob/master/LICENSE">GNU AGPL 3.0</a> · Built with Rust, <a href="https://leptos.dev">Leptos</a> and a lot of glass</small>
+  </div>
+</footer>
+</body>
+</html>
