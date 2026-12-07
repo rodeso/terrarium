@@ -10,6 +10,8 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
 ### Added
 
 - Terrarium is now licensed under the GNU AGPL 3.0 or later (`LICENSE`).
