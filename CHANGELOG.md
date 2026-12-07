@@ -10,6 +10,8 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
 ### Added
 
 - Accounts. The first run opens a setup page; after that, every page asks
