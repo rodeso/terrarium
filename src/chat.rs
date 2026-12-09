@@ -762,10 +762,39 @@ fn on_thread_click(ev: leptos::ev::MouseEvent) {
     copy_text(code, button);
 }
 
+/// Copies `text`, returning whether it worked. `navigator.clipboard` exists
+/// only on HTTPS and localhost, so over plain HTTP on the network (e.g.
+/// http://192.168.1.10:8080) this falls back to the older
+/// `document.execCommand("copy")`.
+pub(crate) async fn copy_to_clipboard(text: &str) -> bool {
+    use wasm_bindgen::JsCast;
+    let navigator = window().navigator();
+    let has_clipboard = js_sys::Reflect::get(&navigator, &"clipboard".into()).is_ok_and(|c| !c.is_undefined() && !c.is_null());
+    if has_clipboard {
+        return wasm_bindgen_futures::JsFuture::from(navigator.clipboard().write_text(text)).await.is_ok();
+    }
+    let document = document();
+    let (Ok(element), Some(body)) = (document.create_element("textarea"), document.body()) else { return false };
+    let area: web_sys::HtmlTextAreaElement = element.unchecked_into();
+    area.set_value(text);
+    let _ = area.set_attribute("readonly", "");
+    let _ = area.set_attribute("style", "position:fixed;top:0;left:0;opacity:0");
+    if body.append_child(&area).is_err() {
+        return false;
+    }
+    area.select();
+    let copied = js_sys::Reflect::get(&document, &"execCommand".into())
+        .ok()
+        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+        .and_then(|f| f.call1(&document, &"copy".into()).ok())
+        .is_some_and(|r| r.is_truthy());
+    area.remove();
+    copied
+}
+
 fn copy_text(text: String, button: web_sys::Element) {
-    let promise = window().navigator().clipboard().write_text(&text);
     spawn_local(async move {
-        if wasm_bindgen_futures::JsFuture::from(promise).await.is_ok() {
+        if copy_to_clipboard(&text).await {
             let label = button.text_content().unwrap_or_default();
             button.set_text_content(Some("Copied"));
             set_timeout(move || button.set_text_content(Some(&label)), Duration::from_millis(1200));

@@ -132,14 +132,15 @@ pub async fn remove_feed(id: i64) -> Result<(), ServerFnError> {
     crate::server::state().await?.db.remove_feed(user.id, id).await.map_err(ServerFnError::new)
 }
 
-/// Fetches every feed. Only one refresh runs at a time; a second request
-/// waits for it and reports nothing new.
+/// Fetches every feed of the user. Only one refresh per user runs at a
+/// time; a second request waits for it and reports nothing new.
 #[server]
 pub async fn refresh_news() -> Result<RefreshReport, ServerFnError> {
     let user = crate::accounts::current_user().await?;
     let state = crate::server::state().await?;
-    let Ok(_guard) = state.news_refresh.try_lock() else {
-        let _ = state.news_refresh.lock().await;
+    let lock = state.news_lock(user.id);
+    let Ok(_guard) = lock.try_lock() else {
+        let _ = lock.lock().await;
         return Ok(RefreshReport { new_articles: 0, errors: Vec::new() });
     };
     let (new_articles, errors) = crate::feeds::refresh_all(&state.db, user.id, &state.http).await.map_err(ServerFnError::new)?;

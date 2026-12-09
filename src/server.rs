@@ -151,8 +151,9 @@ pub struct AppState {
     pub accounts: crate::accounts::Accounts,
     /// For fetching news feeds (its own user agent and timeout).
     pub http: reqwest::Client,
-    /// Held while news feeds refresh, so refreshes don't overlap.
-    pub news_refresh: Mutex<()>,
+    /// One lock per user, held while their news feeds refresh, so one
+    /// person's refreshes don't overlap (see [`AppState::news_lock`]).
+    news_refresh: std::sync::Mutex<std::collections::HashMap<i64, std::sync::Arc<Mutex<()>>>>,
     /// SearXNG's address, e.g. http://127.0.0.1:8888.
     pub search_url: String,
     client: reqwest::Client,
@@ -212,7 +213,7 @@ impl AppState {
             db,
             accounts,
             http: crate::feeds::client(),
-            news_refresh: Mutex::new(()),
+            news_refresh: Default::default(),
             search_url,
             client,
             chat_url: format!("{base}/api/chat"),
@@ -223,6 +224,12 @@ impl AppState {
             num_ctx,
             num_predict,
         }
+    }
+
+    /// The lock held while `user_id`'s feeds refresh. Other people's
+    /// refreshes don't wait for it.
+    pub fn news_lock(&self, user_id: i64) -> std::sync::Arc<Mutex<()>> {
+        self.news_refresh.lock().unwrap().entry(user_id).or_default().clone()
     }
 
     pub async fn chat_info(&self, owner: Owner) -> Result<ChatInfo, String> {
@@ -921,10 +928,11 @@ async fn tool_news_headlines(state: &AppState, owner: &Owner, args: &Value) -> (
     }
     let now = now_ms();
     if feeds.iter().any(|f| f.fetched_ms.is_none_or(|t| now - t > crate::news::STALE_AFTER_MS)) {
-        if let Ok(_guard) = state.news_refresh.try_lock() {
+        let lock = state.news_lock(owner.id);
+        if let Ok(_guard) = lock.try_lock() {
             let _ = crate::feeds::refresh_all(&state.db, owner.id, &state.http).await;
         } else {
-            let _ = state.news_refresh.lock().await; // another refresh is running; wait for it
+            let _ = lock.lock().await; // another refresh is running; wait for it
         }
     }
 

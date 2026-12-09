@@ -1,7 +1,7 @@
 //! The app shell: document, window chrome, sidebar navigation and routing.
 //! Each module (Chat, Calculator, …) lives in its own file and route.
 
-use crate::auth::{AccountPage, LoginPage, RecoverPage, SetupPage, auth_status, lock_now};
+use crate::auth::{AccountPage, JoinPage, LoginPage, RecoverPage, SetupPage, auth_status, lock_now};
 use crate::calculator::CalculatorPage;
 use crate::calendar::CalendarPage;
 use crate::chat::{Chat, ChatPage};
@@ -38,7 +38,7 @@ const THEMES: [(&str, &str, &str); 5] = [
 const THEME_KEY: &str = "theme";
 
 /// Pages shown without the sidebar, because nobody is signed in yet.
-const AUTH_PAGES: [&str; 3] = ["/login", "/setup", "/recover"];
+const AUTH_PAGES: [&str; 4] = ["/login", "/setup", "/recover", "/join"];
 
 /// Runs before the first paint so a saved theme never flashes the default.
 /// `<html>` is outside the hydrated body, so setting it here is safe.
@@ -107,6 +107,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("/login") view=LoginPage />
                         <Route path=path!("/setup") view=SetupPage />
                         <Route path=path!("/recover") view=RecoverPage />
+                        <Route path=path!("/join") view=JoinPage />
                     </Routes>
                 </WindowBody>
             </div>

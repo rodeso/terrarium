@@ -2232,6 +2232,7 @@ html[data-theme="dorfic"] {
 .device-name { flex: 1; min-width: 0; }
 .device-tag { margin-left: 8px; padding: 1px 6px; font-size: 11px; color: var(--ink-accent); background: var(--select-top); border: 1px solid var(--select-line); border-radius: 8px; }
 .device-time { font-size: 12px; color: var(--ink-faint); white-space: nowrap; }
+.invite-list { margin-top: 12px; }
 
 .account-box { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .account-link { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; color: var(--ink); text-decoration: none; }

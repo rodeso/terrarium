@@ -7,7 +7,7 @@
 //! is then kept in memory for the session (see `vault.rs`).
 
 use crate::auth::Suite;
-use crate::db::{Db, DeviceRow, Owner, UserRow, now_ms};
+use crate::db::{Db, DeviceRow, Joined, Owner, UserRow, now_ms};
 use crate::vault::{self, Key};
 use actix_web::body::{BoxBody, MessageBody};
 use actix_web::cookie::{Cookie, SameSite, time::Duration as CookieDuration};
@@ -41,6 +41,8 @@ const LOGIN_STATE_TTL: Duration = Duration::from_secs(2 * 60);
 /// Failed attempts per username before it is paused, and for how long.
 const MAX_FAILURES: u32 = 10;
 const FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
+/// An invite works once, for this long.
+pub const INVITE_LIFETIME_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 /// A message the user can be shown as it is.
 #[derive(Debug)]
@@ -55,6 +57,12 @@ impl AuthError {
     }
     fn damaged() -> Self {
         Self::new("The request was damaged. Reload the page and try again.")
+    }
+    fn bad_invite() -> Self {
+        Self::new("That invite doesn't work. It may have been used, withdrawn or expired: ask for a new one.")
+    }
+    fn name_taken() -> Self {
+        Self::new("That username is taken. Choose another.")
     }
 }
 
@@ -158,6 +166,15 @@ fn device_context(user_id: i64, device_id: &str) -> String {
 
 fn hash_token(token: &[u8]) -> [u8; 32] {
     Sha256::digest(token).into()
+}
+
+/// An invite code is 16 random bytes in base64. Only its hash is stored, so
+/// the database alone can't be used to join.
+fn invite_hash(code: &str) -> Result<Vec<u8>, AuthError> {
+    match vault::unb64(code.trim()) {
+        Some(bytes) if bytes.len() == 16 => Ok(hash_token(&bytes).to_vec()),
+        _ => Err(AuthError::bad_invite()),
+    }
 }
 
 pub fn check_username(username: &str) -> Result<String, AuthError> {
@@ -298,6 +315,83 @@ impl Accounts {
             println!("Encrypted {notes} existing notes and {events} events for {username}");
         }
         Ok((id, username, data_key, vault::recovery_text(&recovery)))
+    }
+
+    // ---------------- Joining with an invite ----------------
+
+    /// First message of joining: checks the invite and the name before the
+    /// browser goes on to choose the password.
+    pub async fn join_start(&self, db: &Db, code: &str, username: &str, request: &[u8]) -> Result<Vec<u8>, AuthError> {
+        let hash = invite_hash(code)?;
+        let username = check_username(username)?;
+        if !db.invite_is_valid(hash).await? {
+            return Err(AuthError::bad_invite());
+        }
+        if db.user_by_name(username.clone()).await?.is_some() {
+            return Err(AuthError::name_taken());
+        }
+        self.registration_response(&username, request)
+    }
+
+    /// Creates the account and uses up the invite. Returns the new id,
+    /// username, data key and recovery key text, like [`Self::setup_finish`].
+    pub async fn join_finish(
+        &self,
+        db: &Db,
+        code: &str,
+        username: &str,
+        upload: &[u8],
+        unlock: &[u8],
+    ) -> Result<(i64, String, Key, String), AuthError> {
+        let hash = invite_hash(code)?;
+        let username = check_username(username)?;
+        let password_file = Self::password_file(upload)?;
+        let unlock = Key::from_slice(unlock).ok_or_else(AuthError::damaged)?;
+        let (data_key, recovery) = (Key::random(), Key::random());
+        let wrap = {
+            let (data_key, recovery) = (data_key.clone(), recovery.clone());
+            move |id| (unlock.wrap(&password_context(id), &data_key), recovery.wrap(&recovery_context(id), &data_key))
+        };
+        match db.create_invited_user(hash, username.clone(), password_file, wrap).await? {
+            Joined::Created(id) => Ok((id, username, data_key, vault::recovery_text(&recovery))),
+            Joined::BadInvite => Err(AuthError::bad_invite()),
+            Joined::NameTaken => Err(AuthError::name_taken()),
+        }
+    }
+
+    // ---------------- People (admin only) ----------------
+
+    pub async fn is_admin(&self, db: &Db, user: &User) -> Result<bool, AuthError> {
+        Ok(db.user_by_id(user.id).await?.is_some_and(|row| row.admin))
+    }
+
+    async fn require_admin(&self, db: &Db, user: &User) -> Result<(), AuthError> {
+        if self.is_admin(db, user).await? { Ok(()) } else { Err(AuthError::new("Only the admin can do this.")) }
+    }
+
+    /// Makes a one-time invite and returns its code, which is shown once.
+    pub async fn create_invite(&self, db: &Db, user: &User) -> Result<String, AuthError> {
+        self.require_admin(db, user).await?;
+        self.require_elevated(user)?;
+        let code = vault::random_bytes::<16>();
+        db.add_invite(user.id, hash_token(&code).to_vec(), now_ms() + INVITE_LIFETIME_MS).await?;
+        Ok(vault::b64(&code))
+    }
+
+    pub async fn revoke_invite(&self, db: &Db, user: &User, id: i64) -> Result<(), AuthError> {
+        self.require_admin(db, user).await?;
+        Ok(db.revoke_invite(id).await?)
+    }
+
+    /// Deletes another account and everything in it, and signs it out.
+    pub async fn remove_member(&self, db: &Db, user: &User, member_id: i64) -> Result<(), AuthError> {
+        self.require_admin(db, user).await?;
+        self.require_elevated(user)?;
+        if member_id == user.id || !db.remove_member(member_id).await? {
+            return Err(AuthError::new("That account can't be removed."));
+        }
+        self.end_sessions(member_id, None);
+        Ok(())
     }
 
     // ---------------- Login ----------------
@@ -678,7 +772,7 @@ pub fn set_cookies(jar: &CookieJar) {
 // ======================================================================
 
 /// Pages that work without signing in.
-const PUBLIC_PAGES: [&str; 3] = ["/login", "/setup", "/recover"];
+const PUBLIC_PAGES: [&str; 4] = ["/login", "/setup", "/recover", "/join"];
 
 fn is_public(path: &str) -> bool {
     PUBLIC_PAGES.contains(&path)
@@ -759,7 +853,7 @@ mod tests {
 
     #[test]
     fn public_paths() {
-        for p in ["/login", "/setup", "/recover", "/api/auth/login_start", "/pkg/terrarium.js", "/favicon.svg"] {
+        for p in ["/login", "/setup", "/recover", "/join", "/api/auth/login_start", "/pkg/terrarium.js", "/favicon.svg"] {
             assert!(is_public(p), "{p}");
         }
         for p in ["/", "/notes", "/notes/3", "/api/list_notes123", "/api/account/info", "/login/x", "/calendar/2026-12-07"] {
@@ -839,6 +933,45 @@ mod tests {
             assert!(login(&accounts, &db, "Rodri", "correct horse battery").await.is_none());
             let (_, key) = login(&accounts, &db, "Rodri", "a brand new password").await.unwrap();
             assert_eq!(key.bytes(), data_key.bytes());
+        });
+    }
+
+    #[test]
+    fn invites_add_accounts_and_the_admin_can_remove_them() {
+        actix_web::rt::System::new().block_on(async {
+            let db = Db::in_memory();
+            let accounts = Accounts::for_tests();
+            let (upload, unlock) = register("correct horse battery", async |r| accounts.setup_start("Rodri", &r)).await;
+            let (id, name, key, _) = accounts.setup_finish(&db, "Rodri", &upload, &unlock).await.unwrap();
+            let admin = accounts.session_user(&accounts.new_session(id, name, key.clone(), None)).unwrap();
+            assert!(accounts.is_admin(&db, &admin).await.unwrap());
+
+            // Inviting needs the password again.
+            assert!(accounts.create_invite(&db, &admin).await.is_err());
+            accounts.sessions.lock().unwrap().get_mut(&admin.session).unwrap().elevated_until = Some(Instant::now() + ELEVATION);
+            let code = accounts.create_invite(&db, &admin).await.unwrap();
+
+            assert!(accounts.join_start(&db, "not-a-code", "Ana", &[]).await.is_err());
+            assert!(accounts.join_start(&db, &code, "rodri", &[]).await.unwrap_err().0.contains("taken"));
+            let (upload, unlock) = register("ana's long password", async |r| accounts.join_start(&db, &code, "Ana", &r).await).await;
+            let (ana_id, _, ana_key, _) = accounts.join_finish(&db, &code, "Ana", &upload, &unlock).await.unwrap();
+            assert_ne!(ana_id, id);
+            assert_ne!(ana_key.bytes(), key.bytes(), "each account has its own data key");
+            assert!(accounts.join_start(&db, &code, "Eve", &[]).await.is_err(), "an invite works once");
+
+            // Ana signs in with her own password; she can't invite or remove anyone.
+            let (row, k) = login(&accounts, &db, "ana", "ana's long password").await.unwrap();
+            assert_eq!((row.id, row.admin, k.bytes()), (ana_id, false, ana_key.bytes()));
+            let ana = accounts.session_user(&accounts.new_session(ana_id, "Ana".into(), k, None)).unwrap();
+            accounts.sessions.lock().unwrap().get_mut(&ana.session).unwrap().elevated_until = Some(Instant::now() + ELEVATION);
+            assert!(accounts.create_invite(&db, &ana).await.is_err());
+            assert!(accounts.remove_member(&db, &ana, id).await.is_err());
+
+            // The admin removes Ana: she's signed out and can't sign in again.
+            assert!(accounts.remove_member(&db, &admin, admin.id).await.is_err(), "not yourself");
+            accounts.remove_member(&db, &admin, ana_id).await.unwrap();
+            assert!(accounts.sessions.lock().unwrap().values().all(|s| s.user_id != ana_id), "Ana is signed out");
+            assert!(login(&accounts, &db, "Ana", "ana's long password").await.is_none());
         });
     }
 

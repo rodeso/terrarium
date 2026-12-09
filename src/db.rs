@@ -145,6 +145,17 @@ const MIGRATIONS: &[&str] = &[
         SELECT id, url, title, site_url, added_ms, fetched_ms, last_error FROM feeds;
     DROP TABLE feeds;
     ALTER TABLE feeds_owned RENAME TO feeds;",
+    // More than one account. The first account becomes the admin, who
+    // invites the others; an invite is stored only as a hash of its code.
+    "ALTER TABLE users ADD COLUMN admin INTEGER NOT NULL DEFAULT 0;
+    UPDATE users SET admin = 1 WHERE id = (SELECT min(id) FROM users);
+    CREATE TABLE invites (
+        id         INTEGER PRIMARY KEY,
+        code_hash  BLOB    NOT NULL UNIQUE,
+        created_by INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        created_ms INTEGER NOT NULL,
+        expires_ms INTEGER NOT NULL
+    );",
 ];
 
 /// Oldest articles beyond this many per feed are dropped after a refresh.
@@ -206,6 +217,32 @@ pub struct UserRow {
     pub password_file: Vec<u8>,
     pub dk_password: Vec<u8>,
     pub dk_recovery: Vec<u8>,
+    /// Can invite and remove other accounts.
+    pub admin: bool,
+}
+
+/// An account as the admin sees it in the list of people.
+pub struct MemberRow {
+    pub id: i64,
+    pub username: String,
+    pub admin: bool,
+    pub created_ms: i64,
+}
+
+/// An invite that hasn't been used yet. The code itself isn't stored.
+pub struct InviteRow {
+    pub id: i64,
+    pub created_ms: i64,
+    pub expires_ms: i64,
+}
+
+/// What happened to an attempt to join with an invite.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Joined {
+    Created(i64),
+    /// Unknown, used, revoked or expired.
+    BadInvite,
+    NameTaken,
 }
 
 pub struct DeviceRow {
@@ -281,7 +318,7 @@ impl Db {
     pub async fn user_by_name(&self, username: String) -> Result<Option<UserRow>, String> {
         self.run(move |c| {
             c.query_row(
-                "SELECT id, username, password_file, dk_password, dk_recovery FROM users WHERE username = ?1",
+                "SELECT id, username, password_file, dk_password, dk_recovery, admin FROM users WHERE username = ?1",
                 params![username],
                 user_from_row,
             )
@@ -293,7 +330,7 @@ impl Db {
     pub async fn user_by_id(&self, id: i64) -> Result<Option<UserRow>, String> {
         self.run(move |c| {
             c.query_row(
-                "SELECT id, username, password_file, dk_password, dk_recovery FROM users WHERE id = ?1",
+                "SELECT id, username, password_file, dk_password, dk_recovery, admin FROM users WHERE id = ?1",
                 params![id],
                 user_from_row,
             )
@@ -302,8 +339,8 @@ impl Db {
         .await
     }
 
-    /// Creates the first account, only if there is none yet (None
-    /// otherwise). `wrap` gets the new id and returns the wrapped data keys
+    /// Creates the first account, the admin, only if there is none yet
+    /// (None otherwise). `wrap` gets the new id and returns the wrapped data keys
     /// (password, recovery), which are bound to it.
     pub async fn create_first_user(
         &self,
@@ -318,7 +355,7 @@ impl Db {
                 return Ok(None);
             }
             tx.execute(
-                "INSERT INTO users (username, password_file, dk_password, dk_recovery, created_ms) VALUES (?1, ?2, x'', x'', ?3)",
+                "INSERT INTO users (username, password_file, dk_password, dk_recovery, created_ms, admin) VALUES (?1, ?2, x'', x'', ?3, 1)",
                 params![username, password_file, now_ms()],
             )?;
             let id = tx.last_insert_rowid();
@@ -416,6 +453,98 @@ impl Db {
         .await
     }
 
+    // ---------------- People and invites ----------------
+
+    /// Every account, oldest first.
+    pub async fn members(&self) -> Result<Vec<MemberRow>, String> {
+        self.run(|c| {
+            let mut stmt = c.prepare("SELECT id, username, admin, created_ms FROM users ORDER BY id")?;
+            let rows = stmt.query_map([], |r| {
+                Ok(MemberRow { id: r.get(0)?, username: r.get(1)?, admin: r.get::<_, i64>(2)? != 0, created_ms: r.get(3)? })
+            })?;
+            rows.collect()
+        })
+        .await
+    }
+
+    /// Deletes an account that isn't an admin, and with it everything it
+    /// owns (notes, events, chat, calculations, feeds, devices, invites).
+    /// Returns whether it existed.
+    pub async fn remove_member(&self, id: i64) -> Result<bool, String> {
+        self.run(move |c| c.execute("DELETE FROM users WHERE id = ?1 AND admin = 0", params![id]).map(|n| n > 0)).await
+    }
+
+    pub async fn add_invite(&self, created_by: i64, code_hash: Vec<u8>, expires_ms: i64) -> Result<i64, String> {
+        self.run(move |c| {
+            c.execute(
+                "INSERT INTO invites (code_hash, created_by, created_ms, expires_ms) VALUES (?1, ?2, ?3, ?4)",
+                params![code_hash, created_by, now_ms(), expires_ms],
+            )?;
+            Ok(c.last_insert_rowid())
+        })
+        .await
+    }
+
+    /// Invites not yet used, newest first. Expired ones are deleted.
+    pub async fn invites(&self) -> Result<Vec<InviteRow>, String> {
+        self.run(|c| {
+            c.execute("DELETE FROM invites WHERE expires_ms < ?1", params![now_ms()])?;
+            let mut stmt = c.prepare("SELECT id, created_ms, expires_ms FROM invites ORDER BY id DESC")?;
+            let rows = stmt.query_map([], |r| Ok(InviteRow { id: r.get(0)?, created_ms: r.get(1)?, expires_ms: r.get(2)? }))?;
+            rows.collect()
+        })
+        .await
+    }
+
+    pub async fn invite_is_valid(&self, code_hash: Vec<u8>) -> Result<bool, String> {
+        self.run(move |c| {
+            c.query_row(
+                "SELECT count(*) FROM invites WHERE code_hash = ?1 AND expires_ms >= ?2",
+                params![code_hash, now_ms()],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|n| n > 0)
+        })
+        .await
+    }
+
+    pub async fn revoke_invite(&self, id: i64) -> Result<(), String> {
+        self.run(move |c| c.execute("DELETE FROM invites WHERE id = ?1", params![id]).map(|_| ())).await
+    }
+
+    /// Uses up the invite and creates the account in one step, so an invite
+    /// can never make two. `wrap` works as in [`Db::create_first_user`].
+    pub async fn create_invited_user(
+        &self,
+        code_hash: Vec<u8>,
+        username: String,
+        password_file: Vec<u8>,
+        wrap: impl FnOnce(i64) -> (Vec<u8>, Vec<u8>) + Send + 'static,
+    ) -> Result<Joined, String> {
+        self.run(move |c| {
+            let tx = c.unchecked_transaction()?;
+            let used = tx.execute("DELETE FROM invites WHERE code_hash = ?1 AND expires_ms >= ?2", params![code_hash, now_ms()])?;
+            if used == 0 {
+                return Ok(Joined::BadInvite);
+            }
+            let taken: i64 = tx.query_row("SELECT count(*) FROM users WHERE username = ?1", params![username], |r| r.get(0))?;
+            if taken > 0 {
+                // Dropping the transaction rolls back, so the invite still works.
+                return Ok(Joined::NameTaken);
+            }
+            tx.execute(
+                "INSERT INTO users (username, password_file, dk_password, dk_recovery, created_ms) VALUES (?1, ?2, x'', x'', ?3)",
+                params![username, password_file, now_ms()],
+            )?;
+            let id = tx.last_insert_rowid();
+            let (dk_password, dk_recovery) = wrap(id);
+            tx.execute("UPDATE users SET dk_password = ?2, dk_recovery = ?3 WHERE id = ?1", params![id, dk_password, dk_recovery])?;
+            tx.commit()?;
+            Ok(Joined::Created(id))
+        })
+        .await
+    }
+
     /// Gives the first account everything stored before accounts existed:
     /// notes and events are encrypted into its rows and the plain copies
     /// are deleted, feeds get it as owner. Then the file is compacted so the
@@ -488,7 +617,14 @@ impl Db {
 }
 
 fn user_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<UserRow> {
-    Ok(UserRow { id: r.get(0)?, username: r.get(1)?, password_file: r.get(2)?, dk_password: r.get(3)?, dk_recovery: r.get(4)? })
+    Ok(UserRow {
+        id: r.get(0)?,
+        username: r.get(1)?,
+        password_file: r.get(2)?,
+        dk_password: r.get(3)?,
+        dk_recovery: r.get(4)?,
+        admin: r.get::<_, i64>(5)? != 0,
+    })
 }
 
 fn device_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceRow> {
@@ -1008,6 +1144,68 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(plain, 0);
+        });
+    }
+
+    /// An existing install's account becomes the admin when upgrading.
+    #[test]
+    fn upgrade_makes_the_first_account_admin() {
+        let c = Connection::open_in_memory().unwrap();
+        for (i, step) in MIGRATIONS[..4].iter().enumerate() {
+            c.execute_batch(&format!("BEGIN; {step}; PRAGMA user_version = {}; COMMIT;", i + 1)).unwrap();
+        }
+        c.execute_batch("INSERT INTO users (id, username, password_file, dk_password, dk_recovery, created_ms) VALUES (4, 'me', x'', x'', x'', 0);")
+            .unwrap();
+        migrate(&c).unwrap();
+        let admin: i64 = c.query_row("SELECT admin FROM users WHERE id = 4", [], |r| r.get(0)).unwrap();
+        assert_eq!(admin, 1);
+    }
+
+    #[test]
+    fn invites_make_one_account_each_and_removal_takes_everything() {
+        let db = Db::in_memory();
+        let wrap = |_| (vec![1], vec![2]);
+        actix_web::rt::System::new().block_on(async {
+            let admin = db.create_first_user("Admin".into(), vec![], wrap).await.unwrap().unwrap();
+            let far = now_ms() + 60_000;
+            db.add_invite(admin, b"code".to_vec(), far).await.unwrap();
+            assert!(db.invite_is_valid(b"code".to_vec()).await.unwrap());
+            assert!(!db.invite_is_valid(b"other".to_vec()).await.unwrap());
+
+            // A taken name (any case) leaves the invite usable.
+            let joined = db.create_invited_user(b"code".to_vec(), "ADMIN".into(), vec![], wrap).await.unwrap();
+            assert_eq!(joined, Joined::NameTaken);
+            let Joined::Created(bob) = db.create_invited_user(b"code".to_vec(), "Bob".into(), vec![], wrap).await.unwrap() else {
+                panic!("the invite should work once")
+            };
+            let again = db.create_invited_user(b"code".to_vec(), "Eve".into(), vec![], wrap).await.unwrap();
+            assert_eq!(again, Joined::BadInvite, "an invite works only once");
+            assert!(!db.user_by_id(bob).await.unwrap().unwrap().admin);
+
+            // Expired invites don't work and drop out of the list.
+            db.add_invite(admin, b"old".to_vec(), now_ms() - 1).await.unwrap();
+            assert_eq!(db.create_invited_user(b"old".to_vec(), "Eve".into(), vec![], wrap).await.unwrap(), Joined::BadInvite);
+            assert!(db.invites().await.unwrap().is_empty());
+
+            // Removing Bob takes his data; the admin can't be removed.
+            let owner = Owner { id: bob, key: Key::random() };
+            db.create_note(owner.clone()).await.unwrap();
+            db.append_chat(owner.clone(), vec!["hi".to_string()]).await.unwrap();
+            db.upsert_feed(bob, "https://example.com/feed".into(), "Example".into(), None).await.unwrap();
+            assert!(!db.remove_member(admin).await.unwrap());
+            assert!(db.remove_member(bob).await.unwrap());
+            let left = db
+                .run(move |c| {
+                    c.query_row(
+                        "SELECT (SELECT count(*) FROM notes) + (SELECT count(*) FROM chat_messages) + (SELECT count(*) FROM feeds)",
+                        [],
+                        |r| r.get::<_, i64>(0),
+                    )
+                })
+                .await
+                .unwrap();
+            assert_eq!(left, 0);
+            assert_eq!(db.members().await.unwrap().len(), 1);
         });
     }
 

@@ -10,6 +10,22 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Added
+
+- More than one account. The first account is the admin, who can invite
+  people from the Account page with a one-time link (valid for 7 days),
+  withdraw unused invites and remove accounts. Each person's data is
+  encrypted with their own key. Upgrading makes the existing account the
+  admin.
+
+### Fixed
+
+- Refreshing news for one account no longer stops another account's refresh
+  from running at the same time.
+- Copy buttons (code blocks, recovery keys, invite links) work when
+  Terrarium is opened over plain HTTP from another device, where browsers
+  don't offer the clipboard API.
+
 ## [0.3.1] - 2026-12-07
 
 ### Added

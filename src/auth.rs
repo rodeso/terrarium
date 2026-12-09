@@ -1,5 +1,5 @@
-//! Accounts: first-run setup, sign in, recovery and the Account page, with
-//! their server functions.
+//! Accounts: first-run setup, joining with an invite, sign in, recovery and
+//! the Account page, with their server functions.
 //!
 //! Sign-in uses OPAQUE (RFC 9807): the browser proves it knows the password
 //! without ever sending it. Both sides run the protocol with the cipher
@@ -69,12 +69,33 @@ pub struct DeviceInfo {
     pub current: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MemberInfo {
+    pub id: i64,
+    pub username: String,
+    pub admin: bool,
+    /// The signed-in user.
+    pub you: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InviteInfo {
+    pub id: i64,
+    pub created_ms: i64,
+    pub expires_ms: i64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AccountOverview {
     pub username: String,
     /// The password was confirmed in the last few minutes.
     pub elevated: bool,
     pub devices: Vec<DeviceInfo>,
+    /// Can invite and remove people. `members` and `invites` are empty
+    /// for everyone else.
+    pub admin: bool,
+    pub members: Vec<MemberInfo>,
+    pub invites: Vec<InviteInfo>,
 }
 
 // ======================================================================
@@ -105,6 +126,25 @@ pub async fn setup_finish(username: String, upload: Vec<u8>, unlock: Vec<u8>, re
     let state = crate::server::state().await?;
     let req = request().await?;
     let (id, username, key, recovery) = state.accounts.setup_finish(&state.db, &username, &upload, &unlock).await.map_err(fail)?;
+    let jar = state.accounts.sign_in(&state.db, id, username, key, remember, &user_agent(&req), is_secure(&req)).await.map_err(fail)?;
+    set_cookies(&jar);
+    Ok(recovery)
+}
+
+#[server(prefix = "/api/auth", endpoint = "join_start", input = Json)]
+pub async fn join_start(code: String, username: String, request: Vec<u8>) -> Result<Vec<u8>, ServerFnError> {
+    let state = crate::server::state().await?;
+    state.accounts.join_start(&state.db, &code, &username, &request).await.map_err(fail)
+}
+
+/// Creates an account with an invite, signs in and returns the recovery key
+/// text.
+#[server(prefix = "/api/auth", endpoint = "join_finish", input = Json)]
+pub async fn join_finish(code: String, username: String, upload: Vec<u8>, unlock: Vec<u8>, remember: bool) -> Result<String, ServerFnError> {
+    use crate::accounts::{is_secure, request, set_cookies, user_agent};
+    let state = crate::server::state().await?;
+    let req = request().await?;
+    let (id, username, key, recovery) = state.accounts.join_finish(&state.db, &code, &username, &upload, &unlock).await.map_err(fail)?;
     let jar = state.accounts.sign_in(&state.db, id, username, key, remember, &user_agent(&req), is_secure(&req)).await.map_err(fail)?;
     set_cookies(&jar);
     Ok(recovery)
@@ -187,7 +227,44 @@ pub async fn account_info() -> Result<AccountOverview, ServerFnError> {
             last_used_ms: d.last_used_ms,
         })
         .collect();
-    Ok(AccountOverview { elevated: state.accounts.is_elevated(&user), username: user.username, devices })
+    let admin = state.accounts.is_admin(&state.db, &user).await.map_err(fail)?;
+    let (members, invites) = if admin {
+        let members = state.db.members().await.map_err(ServerFnError::new)?;
+        let invites = state.db.invites().await.map_err(ServerFnError::new)?;
+        (
+            members
+                .into_iter()
+                .map(|m| MemberInfo { you: m.id == user.id, id: m.id, username: m.username, admin: m.admin })
+                .collect(),
+            invites.into_iter().map(|i| InviteInfo { id: i.id, created_ms: i.created_ms, expires_ms: i.expires_ms }).collect(),
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    Ok(AccountOverview { elevated: state.accounts.is_elevated(&user), username: user.username, devices, admin, members, invites })
+}
+
+/// Makes a one-time invite (admin only) and returns its code.
+#[server(prefix = "/api/account", endpoint = "invite")]
+pub async fn create_invite() -> Result<String, ServerFnError> {
+    let state = crate::server::state().await?;
+    let user = crate::accounts::current_user().await?;
+    state.accounts.create_invite(&state.db, &user).await.map_err(fail)
+}
+
+#[server(prefix = "/api/account", endpoint = "revoke_invite")]
+pub async fn revoke_invite(id: i64) -> Result<(), ServerFnError> {
+    let state = crate::server::state().await?;
+    let user = crate::accounts::current_user().await?;
+    state.accounts.revoke_invite(&state.db, &user, id).await.map_err(fail)
+}
+
+/// Deletes another account and everything in it (admin only).
+#[server(prefix = "/api/account", endpoint = "remove_member")]
+pub async fn remove_member(id: i64) -> Result<(), ServerFnError> {
+    let state = crate::server::state().await?;
+    let user = crate::accounts::current_user().await?;
+    state.accounts.remove_member(&state.db, &user, id).await.map_err(fail)
 }
 
 /// Re-enters the password (start with [`login_start`]) to allow sensitive
@@ -377,9 +454,9 @@ fn RecoveryKey(key: String, #[prop(into)] on_done: Callback<()>, done_label: &'s
     let copied = RwSignal::new(false);
     let text = key.clone();
     let copy = move |_| {
-        let promise = window().navigator().clipboard().write_text(&text);
+        let text = text.clone();
         spawn_local(async move {
-            if wasm_bindgen_futures::JsFuture::from(promise).await.is_ok() {
+            if crate::chat::copy_to_clipboard(&text).await {
                 copied.set(true);
             }
         });
@@ -467,6 +544,7 @@ pub fn LoginPage() -> impl IntoView {
                 </button>
             </form>
             <p class="auth-foot"><a href="/recover">"Forgot your password? Use your recovery key"</a></p>
+            <p class="auth-foot"><a href="/join">"Got an invite? Create your account"</a></p>
         </AuthCard>
     }
 }
@@ -539,6 +617,84 @@ pub fn SetupPage() -> impl IntoView {
                             {move || if busy.get() { "Creating your account…" } else { "Create account" }}
                         </button>
                     </form>
+                }
+                .into_any(),
+            }}
+        </AuthCard>
+    }
+}
+
+/// Creating an account with an invite from the admin. The invite link
+/// carries the code as `?code=…`.
+#[component]
+pub fn JoinPage() -> impl IntoView {
+    let query = use_query_map();
+    let code = RwSignal::new(query.with_untracked(|q| q.get("code")).unwrap_or_default());
+    let from_link = !code.get_untracked().trim().is_empty();
+    let (username, password, confirm) = (RwSignal::new(String::new()), RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let remember = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let recovery = RwSignal::new(None::<String>);
+
+    let submit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if busy.get_untracked() {
+            return;
+        }
+        let (invite, name, pw, again, keep) =
+            (code.get_untracked(), username.get_untracked(), password.get_untracked(), confirm.get_untracked(), remember.get_untracked());
+        if invite.trim().is_empty() {
+            error.set(Some("Enter the invite code you were given.".into()));
+            return;
+        }
+        if name.trim().is_empty() {
+            error.set(Some("Choose a username.".into()));
+            return;
+        }
+        if let Err(e) = check_new_password(&pw, &again) {
+            error.set(Some(e));
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        spawn_local(async move {
+            let result = async {
+                let (invite, name) = (invite.trim().to_string(), name.trim().to_string());
+                let (upload, unlock) = opaque_register(&pw, |request| join_start(invite.clone(), name.clone(), request)).await?;
+                join_finish(invite, name, upload, unlock, keep).await.map_err(error_text)
+            }
+            .await;
+            busy.set(false);
+            match result {
+                Ok(key) => recovery.set(Some(key)),
+                Err(e) => error.set(Some(e)),
+            }
+        });
+    };
+
+    view! {
+        <Title text="Join · Terrarium" />
+        <AuthCard title="Join Terrarium">
+            {move || match recovery.get() {
+                Some(key) => view! { <RecoveryKey key on_done=move |_| go("/") done_label="Open Terrarium" /> }.into_any(),
+                None => view! {
+                    <p class="auth-intro">
+                        "Create your own account. Your notes, calendar, chats and calculations are encrypted with a key \
+                         that only your password or your recovery key can unlock, so nobody else here can read them."
+                    </p>
+                    <form class="auth-form" on:submit=submit>
+                        {(!from_link).then(|| view! { <TextField label="Invite code" value=code name="invite-code" autocomplete="off" /> })}
+                        <TextField label="Username" value=username name="username" autocomplete="username" />
+                        <TextField label="Password" value=password kind="password" name="new-password" autocomplete="new-password" />
+                        <TextField label="Password again" value=confirm kind="password" name="confirm-password" autocomplete="new-password" />
+                        <RememberBox value=remember />
+                        <FormError error />
+                        <button class="aero-btn auth-submit" type="submit" disabled=move || busy.get()>
+                            {move || if busy.get() { "Creating your account…" } else { "Create account" }}
+                        </button>
+                    </form>
+                    <p class="auth-foot"><a href="/login">"Already have an account? Sign in"</a></p>
                 }
                 .into_any(),
             }}
@@ -634,7 +790,7 @@ pub fn AccountPage() -> impl IntoView {
     let info = Resource::new(|| (), |_| account_info());
     let refresh = Callback::new(move |_| info.refetch());
     // Kept here so messages survive the details redrawing after a change.
-    let messages = Messages { error: RwSignal::new(None), notice: RwSignal::new(None) };
+    let messages = Messages { error: RwSignal::new(None), notice: RwSignal::new(None), invite: RwSignal::new(None) };
 
     view! {
         <Title text="Account · Terrarium" />
@@ -664,14 +820,16 @@ pub fn AccountPage() -> impl IntoView {
 struct Messages {
     error: RwSignal<Option<String>>,
     notice: RwSignal<Option<String>>,
+    /// The invite code just made, shown once.
+    invite: RwSignal<Option<String>>,
 }
 
 #[component]
 fn AccountDetails(info: AccountOverview, refresh: Callback<()>, messages: Messages) -> impl IntoView {
-    let AccountOverview { username, elevated, devices } = info;
+    let AccountOverview { username, elevated, devices, admin, members, invites } = info;
     let mounted = RwSignal::new(false);
     Effect::new(move |_| mounted.set(true));
-    let Messages { error, notice } = messages;
+    let Messages { error, notice, invite } = messages;
     let busy = RwSignal::new(false);
 
     // Runs a sensitive action; if the confirmation has expired, the page
@@ -784,7 +942,13 @@ fn AccountDetails(info: AccountOverview, refresh: Callback<()>, messages: Messag
             .into_any()
         } else {
             view! {
-                <p class="auth-note">"To change your password, recovery key or devices, enter your password again."</p>
+                <p class="auth-note">
+                    {if admin {
+                        "To change your password, recovery key or devices, or to invite or remove people, enter your password again."
+                    } else {
+                        "To change your password, recovery key or devices, enter your password again."
+                    }}
+                </p>
                 <form class="auth-form account-form" on:submit=confirm>
                     <input type="text" name="username" autocomplete="username" prop:value=username.clone() hidden />
                     <TextField label="Password" value=confirm_pw kind="password" name="password" autocomplete="current-password" />
@@ -841,5 +1005,134 @@ fn AccountDetails(info: AccountOverview, refresh: Callback<()>, messages: Messag
         >
             "Sign out everywhere else"
         </button>
+
+        {admin.then(|| view! { <People members invites elevated busy mounted invite act /> })}
+    }
+}
+
+/// The admin's list of accounts and invites.
+#[component]
+fn People<A>(
+    members: Vec<MemberInfo>,
+    invites: Vec<InviteInfo>,
+    elevated: bool,
+    busy: RwSignal<bool>,
+    mounted: RwSignal<bool>,
+    invite: RwSignal<Option<String>>,
+    act: A,
+) -> impl IntoView
+where
+    A: Fn(std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>>>>) + Copy + Send + Sync + 'static,
+{
+    let copied = RwSignal::new(false);
+    let make_invite = move |_| {
+        copied.set(false);
+        act(Box::pin(async move {
+            let code = create_invite().await.map_err(error_text)?;
+            invite.set(Some(code));
+            Ok("Invite made. Send the link to the person you're inviting.".into())
+        }));
+    };
+    let link = move || {
+        invite.get().map(|code| {
+            let origin = window().location().origin().unwrap_or_default();
+            format!("{origin}/join?code={code}")
+        })
+    };
+    let copy = move |_| {
+        let Some(text) = link() else { return };
+        spawn_local(async move {
+            if crate::chat::copy_to_clipboard(&text).await {
+                copied.set(true);
+            }
+        });
+    };
+
+    view! {
+        <h2>"People"</h2>
+        <p class="auth-note">
+            "Everyone has their own notes, calendar, chats and news, encrypted with their own password. \
+             You can't read theirs, and they can't read yours."
+        </p>
+        <ul class="device-list">
+            {members
+                .into_iter()
+                .map(|m| {
+                    let (id, name) = (m.id, m.username.clone());
+                    let remove = move |_| {
+                        let question = format!(
+                            "Remove {name}'s account? Their notes, calendar, chats and news are deleted for good."
+                        );
+                        if !window().confirm_with_message(&question).unwrap_or(false) {
+                            return;
+                        }
+                        act(Box::pin(async move {
+                            remove_member(id).await.map_err(error_text)?;
+                            Ok("Account removed.".into())
+                        }));
+                    };
+                    view! {
+                        <li class="device">
+                            <span class="device-name">
+                                {m.username}
+                                {m.you.then(|| view! { <span class="device-tag">"You"</span> })}
+                                {m.admin.then(|| view! { <span class="device-tag">"Admin"</span> })}
+                            </span>
+                            {(!m.admin).then(|| view! {
+                                <button class="aero-btn small" disabled=move || busy.get() || !elevated on:click=remove>"Remove"</button>
+                            })}
+                        </li>
+                    }
+                })
+                .collect_view()}
+        </ul>
+
+        <h3>"Invites"</h3>
+        {move || match link() {
+            Some(url) => view! {
+                <div class="recovery">
+                    <p class="auth-note">
+                        "Send this link to the person you're inviting. It works once, for 7 days, \
+                         and won't be shown again. They need to open it while signed out, for example on their own device."
+                    </p>
+                    <code class="recovery-key">{url}</code>
+                    <button class="aero-btn" type="button" on:click=copy>{move || if copied.get() { "Copied" } else { "Copy link" }}</button>
+                    <button class="aero-btn" type="button" on:click=move |_| invite.set(None)>"Done"</button>
+                </div>
+            }
+            .into_any(),
+            None => view! {
+                <p class="auth-note">"An invite is a one-time link someone can use to create their own account here."</p>
+                <button class="aero-btn" disabled=move || busy.get() || !elevated on:click=make_invite>"Invite someone"</button>
+            }
+            .into_any(),
+        }}
+        {(!invites.is_empty()).then(|| view! {
+            <ul class="device-list invite-list">
+                {invites
+                    .into_iter()
+                    .map(|i| {
+                        let id = i.id;
+                        let expires = i.expires_ms as u64;
+                        let made = i.created_ms as u64;
+                        let revoke = move |_| {
+                            act(Box::pin(async move {
+                                revoke_invite(id).await.map_err(error_text)?;
+                                Ok("Invite withdrawn.".into())
+                            }));
+                        };
+                        view! {
+                            <li class="device">
+                                <span class="device-name">
+                                    {move || mounted.get().then(|| format!("Unused invite from {}", format_time(made)))}
+                                </span>
+                                <span class="device-time">{move || mounted.get().then(|| format!("Expires {}", format_time(expires)))}</span>
+                                <button class="aero-btn small" disabled=move || busy.get() on:click=revoke>"Withdraw"</button>
+                            </li>
+                        }
+                    })
+                    .collect_view()}
+            </ul>
+        })}
     }
 }

@@ -177,6 +177,16 @@ from before accounts existed (0.2.0 and earlier) is claimed by that account
 and encrypted. This upgrade is one-way, so copy `data/terrarium.db` somewhere
 safe before starting 0.3.0 for the first time.
 
+**More people.** The first account is the admin. To add someone, open
+**Account**, confirm your password and choose **Invite someone**. You get a
+one-time link that works for 7 days; the other person opens it while signed
+out (on their own device, or in a private window) and chooses their own
+username and password. Each account has its own notes, calendar, chats,
+calculations and news, encrypted with its own key, so no one, the admin
+included, can read anyone else's. The admin can withdraw unused invites and
+remove accounts, which deletes everything in them. Upgrading from 0.3 makes
+the existing account the admin.
+
 **Signing in.** Passwords never reach the server. Sign-in uses
 [OPAQUE](https://www.rfc-editor.org/rfc/rfc9807): the browser stretches the
 password with Argon2id and proves it knows it, and the server stores only a
@@ -193,8 +203,9 @@ Account page.
 use, whichever is first. Restarting the server signs everyone out. "Keep me
 signed in" remembers that browser for 30 days, renewed while you use it; only
 tick it on your own devices. **Lock** in the sidebar signs out at once.
-Changing your password, making a new recovery key, forgetting devices and
-signing out other devices all ask for your password again first.
+Changing your password, making a new recovery key, forgetting devices,
+signing out other devices, inviting people and removing accounts all ask for
+your password again first.
 
 **What is encrypted.** Every account has its own random data key. It is
 stored only wrapped by keys derived from your password, your recovery key and
@@ -307,7 +318,6 @@ everyone. The version link at the bottom of the sidebar points to the source.
 
 - The server listens on localhost only. Accounts exist, but there's no
   HTTPS or network hardening yet, so keep it that way.
-- Only one account can be created for now: the setup page runs once.
 - Each account has one conversation, shared by all its browser tabs.
 - Attachments are pasted whole into the prompt. Files larger than the context
   window (about 30 KB of text at the default 8192 tokens) get cut short by
