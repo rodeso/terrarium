@@ -10,6 +10,8 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
 ### Added
 
 - Cloud models. Anyone can use their own API key for an OpenAI-compatible API
