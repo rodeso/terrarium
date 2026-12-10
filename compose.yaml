@@ -19,6 +19,11 @@ services:
       OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-}
       OLLAMA_NUM_PREDICT: ${OLLAMA_NUM_PREDICT:-}
       OLLAMA_TIMEOUT: ${OLLAMA_TIMEOUT:-}
+      # A cloud model for everyone instead of Ollama (see the guide).
+      CLOUD_PROVIDER: ${CLOUD_PROVIDER:-}
+      CLOUD_MODEL: ${CLOUD_MODEL:-}
+      CLOUD_API_KEY: ${CLOUD_API_KEY:-}
+      CLOUD_API_URL: ${CLOUD_API_URL:-}
       OLLAMA_SYSTEM_PROMPT: ${OLLAMA_SYSTEM_PROMPT:-}
       SEARXNG_URL: http://searxng:8080
     extra_hosts:

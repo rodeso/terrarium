@@ -408,12 +408,12 @@ fn AuthCard(title: &'static str, children: Children) -> impl IntoView {
 }
 
 #[component]
-fn FormError(error: RwSignal<Option<String>>) -> impl IntoView {
+pub(crate) fn FormError(error: RwSignal<Option<String>>) -> impl IntoView {
     view! { <p class="auth-error" role="alert" hidden=move || error.with(Option::is_none)>{move || error.get()}</p> }
 }
 
 #[component]
-fn TextField(
+pub(crate) fn TextField(
     label: &'static str,
     value: RwSignal<String>,
     #[prop(default = "text")] kind: &'static str,
@@ -913,6 +913,8 @@ fn AccountDetails(info: AccountOverview, refresh: Callback<()>, messages: Messag
         <p class="account-who">"Signed in as " <b>{username.clone()}</b></p>
         <p class="auth-success" hidden=move || notice.with(Option::is_none)>{move || notice.get()}</p>
         <FormError error />
+
+        <crate::models::ModelSection />
 
         <h2>"Security"</h2>
         {if elevated {

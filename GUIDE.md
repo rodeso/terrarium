@@ -155,6 +155,10 @@ Everything is set with environment variables. All are optional.
 | `OLLAMA_NUM_PREDICT` | `2048` | Most tokens per response (minimum 64; at least 8192 in Think mode) |
 | `OLLAMA_TIMEOUT` | `600` | Seconds the model may send nothing before Terrarium stops waiting for a reply (minimum 30) |
 | `OLLAMA_SYSTEM_PROMPT` | built-in | Replaces the base system prompt. The tool instructions are always appended |
+| `CLOUD_PROVIDER` | unset | `openai` or `anthropic`: use that cloud model as the server's model instead of Ollama (see [Cloud models](#cloud-models)) |
+| `CLOUD_MODEL` | unset | The cloud model's name, e.g. `gpt-5-mini` or `claude-haiku-5-5` |
+| `CLOUD_API_KEY` | unset | The API key for the server's cloud model |
+| `CLOUD_API_URL` | `https://api.openai.com/v1` | For `openai` only: the API's address, e.g. `https://openrouter.ai/api/v1` or a local server such as LM Studio |
 | `TERRARIUM_DB` | `data/terrarium.db` | SQLite database file, created on first run |
 | `TERRARIUM_KEY_FILE` | `terrarium-server.key` next to the database | The server's OPAQUE key, created on first run (see [Accounts and encryption](#accounts-and-encryption)) |
 | `SEARXNG_URL` | `http://127.0.0.1:8888` | SearXNG instance used for web search. Its JSON output must be on (see `searxng/settings.yml`) |
@@ -163,6 +167,33 @@ Everything is set with environment variables. All are optional.
 
 In Docker, `TERRARIUM_DB`, `SEARXNG_URL` and `LEPTOS_SITE_ADDR` are set by the
 image and `compose.yaml`, and `OLLAMA_URL` defaults to `http://host.docker.internal:11434`.
+
+### Cloud models
+
+Besides Ollama, Terrarium can use a cloud model through any OpenAI-compatible
+chat completions API (OpenAI, OpenRouter, Groq, Mistral, DeepSeek, Together,
+LM Studio and others) or Anthropic's Messages API. There are two ways:
+
+- **For everyone.** Set `CLOUD_PROVIDER`, `CLOUD_MODEL` and `CLOUD_API_KEY`
+  (and `CLOUD_API_URL` for OpenAI-compatible APIs). The server's model is then
+  that cloud model, and Ollama isn't used. Whoever runs the server pays for
+  everyone's use, and there are no per-person limits yet.
+- **For one person.** Under **Account → Model**, anyone can choose **Use my
+  own cloud API key** and enter the provider, model and key. The key is
+  encrypted with their data key, like their notes, so not even the admin can
+  read it. An address typed here must be public and use https, so it can't
+  reach the server's own network; use `CLOUD_API_URL` for a model on the
+  local network.
+
+With a cloud model, messages go to that provider, and so does whatever a tool
+reads. Each person chooses which tools a cloud model may use, under
+**Account → Model**: the calculator and web search are on by default; notes,
+the calendar and news are off. Local Ollama models can always use every tool.
+
+Models must support tool calls. Anthropic models need to be Claude 4.6 or
+newer. Think mode works with Anthropic models, which show a summary of their
+reasoning; OpenAI-compatible models show their reasoning only if the API
+sends it.
 
 ## Data
 
@@ -183,7 +214,8 @@ safe before starting 0.3.0 for the first time.
 one-time link that works for 7 days; the other person opens it while signed
 out (on their own device, or in a private window) and chooses their own
 username and password. Each account has its own notes, calendar, chats,
-calculations and news, encrypted with its own key, so no one, the admin
+calculations, news and model settings (including any cloud API key),
+encrypted with its own key, so no one, the admin
 included, can read anyone else's. The admin can withdraw unused invites and
 remove accounts, which deletes everything in them. Upgrading from 0.3 makes
 the existing account the admin.
@@ -236,6 +268,8 @@ src/
   app.rs         page shell, sidebar, routing, theme picker, clock
   chat.rs        Chat tab and its server functions
   server.rs      Ollama client, tool definitions, tool loop, streaming (server only)
+  models.rs      model choice: per-person cloud API keys and tool permissions
+  providers.rs   OpenAI-compatible and Anthropic streaming (server only)
   calendar.rs    Calendar tab
   notes.rs       Notes tab and note search/ranking
   news.rs        Newsstand tab

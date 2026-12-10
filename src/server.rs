@@ -3,6 +3,8 @@
 
 use crate::calc;
 use crate::calculator::{CalcSource, Calculation};
+use crate::models::{CloudTools, OPENAI_URL, Provider, StoredModelSettings};
+use crate::providers::Cloud;
 use crate::chat::{Attachment, ChatEntry, ChatInfo, DEFAULT_FILE_PROMPT, Role, StreamEvent, ToolKind, ToolUse};
 use crate::dates::Date;
 use crate::db::Owner;
@@ -138,18 +140,75 @@ balanced parentheses; otherwise answer in plain text.)";
 
 /// A message in the form Ollama expects.
 #[derive(Clone, Serialize, Deserialize)]
-struct ModelMessage {
-    role: String,
-    content: String,
+pub(crate) struct ModelMessage {
+    pub(crate) role: String,
+    pub(crate) content: String,
+    /// `{"id": ..., "function": {"name": ..., "arguments": {...}}}` each; the
+    /// id is missing in history from before cloud models.
     #[serde(skip_serializing_if = "Option::is_none")]
-    tool_calls: Option<Vec<Value>>,
+    pub(crate) tool_calls: Option<Vec<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tool_name: Option<String>,
+    pub(crate) tool_name: Option<String>,
+    /// Which call a tool result answers (cloud models need it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tool_call_id: Option<String>,
+    /// An Anthropic reply's content blocks exactly as they came, thinking
+    /// included, for sending back while its tools run. Never stored.
+    #[serde(skip)]
+    pub(crate) raw: Option<Value>,
 }
 
 impl ModelMessage {
-    fn new(role: &str, content: impl Into<String>) -> Self {
-        Self { role: role.to_string(), content: content.into(), tool_calls: None, tool_name: None }
+    pub(crate) fn new(role: &str, content: impl Into<String>) -> Self {
+        Self { role: role.to_string(), content: content.into(), tool_calls: None, tool_name: None, tool_call_id: None, raw: None }
+    }
+}
+
+/// The model answering one chat request, and what it may do.
+pub(crate) struct ModelChoice {
+    /// None for the server's Ollama.
+    pub(crate) cloud: Option<crate::providers::Cloud>,
+    pub(crate) model: String,
+    /// Who runs it, for messages: "Ollama", "Anthropic", "openrouter.ai"…
+    pub(crate) label: String,
+    pub(crate) can_think: bool,
+    /// The tools a cloud model may use; None means all of them.
+    pub(crate) tools: Option<CloudTools>,
+}
+
+/// One model response: its text, the tools it called and, for Anthropic,
+/// its content blocks as they came.
+pub(crate) struct Round {
+    pub(crate) content: String,
+    pub(crate) calls: Vec<Value>,
+    pub(crate) raw: Option<Value>,
+}
+
+/// Where a response's text and reasoning go as they stream: the browser,
+/// and the reply being built.
+pub(crate) struct Sink<'a> {
+    pub(crate) send: &'a dyn Fn(StreamEvent) -> bool,
+    reply: &'a mut String,
+    thoughts: &'a mut String,
+    /// This response's text so far.
+    pub(crate) content: String,
+}
+
+impl Sink<'_> {
+    pub(crate) fn text(&mut self, mut text: String) -> Result<(), Stop> {
+        // Separate text written after a tool call from text before it.
+        if self.content.is_empty() && !self.reply.is_empty() && !self.reply.ends_with(char::is_whitespace) {
+            text.insert_str(0, "\n\n");
+        }
+        self.content.push_str(&text);
+        self.reply.push_str(&text);
+        // Dropping the request stops generation.
+        if (self.send)(StreamEvent::Token { text }) { Ok(()) } else { Err(Stop::Disconnected) }
+    }
+
+    pub(crate) fn thinking(&mut self, text: String) -> Result<(), Stop> {
+        self.thoughts.push_str(&text);
+        if (self.send)(StreamEvent::Thinking { text }) { Ok(()) } else { Err(Stop::Disconnected) }
     }
 }
 
@@ -185,6 +244,15 @@ pub struct AppState {
     num_ctx: u32,
     num_predict: i32,
     reply_timeout: Duration,
+    /// A cloud model the admin set up for everyone (CLOUD_*), used instead
+    /// of Ollama.
+    cloud: Option<ServerCloud>,
+}
+
+/// The server's own cloud model.
+struct ServerCloud {
+    cloud: Cloud,
+    model: String,
 }
 
 impl AppState {
@@ -228,13 +296,23 @@ impl AppState {
             }
             None => DEFAULT_REPLY_TIMEOUT,
         };
+        let cloud = server_cloud(&env);
         let base_prompt = env("OLLAMA_SYSTEM_PROMPT").unwrap_or_else(|| DEFAULT_SYSTEM_PROMPT.into());
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .build()
             .expect("the HTTP client's settings are valid");
-        let can_think = model_capabilities(&client, &base, &model).await.iter().any(|c| c == "thinking");
-        println!("Model: {model} (thinking {})", if can_think { "supported" } else { "not supported" });
+        let can_think = match &cloud {
+            Some(c) => {
+                println!("Model: {} ({}, for everyone without their own key)", c.model, c.cloud.label());
+                false
+            }
+            None => {
+                let can_think = model_capabilities(&client, &base, &model).await.iter().any(|c| c == "thinking");
+                println!("Model: {model} (thinking {})", if can_think { "supported" } else { "not supported" });
+                can_think
+            }
+        };
         let db = crate::db::Db::open_from_env().unwrap_or_else(|e| panic!("{e}"));
         let accounts = crate::accounts::Accounts::load(&db).await;
         let search_url = env("SEARXNG_URL").unwrap_or_else(|| crate::websearch::DEFAULT_URL.into()).trim_end_matches('/').to_string();
@@ -255,7 +333,52 @@ impl AppState {
             num_ctx,
             num_predict,
             reply_timeout,
+            cloud,
         }
+    }
+
+    pub(crate) fn client(&self) -> &reqwest::Client {
+        &self.client
+    }
+
+    /// The server's model: its name, who runs it, and whether it's a cloud model.
+    pub fn server_model(&self) -> (String, String, bool) {
+        match &self.cloud {
+            Some(c) => (c.model.clone(), c.cloud.label(), true),
+            None => (self.model.clone(), "Ollama on the server".into(), false),
+        }
+    }
+
+    /// The model that answers `owner`: their own cloud key if they set one
+    /// up, otherwise the server's model.
+    pub(crate) async fn model_for(&self, owner: Owner) -> Result<ModelChoice, String> {
+        let saved: StoredModelSettings = self.db.model_settings(owner).await?.unwrap_or_default();
+        if saved.use_own && !saved.api_key.is_empty() && !saved.model.is_empty() {
+            let cloud = match saved.provider {
+                Provider::OpenAi => {
+                    let url = if saved.base_url.is_empty() { OPENAI_URL.to_string() } else { saved.base_url };
+                    Cloud::OpenAi { url, key: saved.api_key, public_only: true }
+                }
+                Provider::Anthropic => Cloud::Anthropic { key: saved.api_key },
+            };
+            return Ok(ModelChoice {
+                label: cloud.label(),
+                can_think: cloud.can_think(),
+                cloud: Some(cloud),
+                model: saved.model,
+                tools: Some(saved.tools),
+            });
+        }
+        Ok(match &self.cloud {
+            Some(c) => ModelChoice {
+                label: c.cloud.label(),
+                can_think: c.cloud.can_think(),
+                cloud: Some(c.cloud.clone()),
+                model: c.model.clone(),
+                tools: Some(saved.tools),
+            },
+            None => ModelChoice { cloud: None, model: self.model.clone(), label: "Ollama".into(), can_think: self.can_think, tools: None },
+        })
     }
 
     /// The lock held while `user_id`'s feeds refresh. Other people's
@@ -265,10 +388,12 @@ impl AppState {
     }
 
     pub async fn chat_info(&self, owner: Owner) -> Result<ChatInfo, String> {
+        let choice = self.model_for(owner.clone()).await?;
         let history: Vec<StoredEntry> = self.db.chat_history(owner).await?;
         Ok(ChatInfo {
-            model: self.model.clone(),
-            can_think: self.can_think,
+            provider: choice.cloud.is_some().then_some(choice.label),
+            model: choice.model,
+            can_think: choice.can_think,
             messages: history.into_iter().map(|s| s.entry).collect(),
         })
     }
@@ -296,6 +421,30 @@ impl AppState {
         };
         self.db.add_calculation(owner, calculation).await
     }
+}
+
+/// The cloud model set up with CLOUD_PROVIDER (openai or anthropic),
+/// CLOUD_MODEL, CLOUD_API_KEY and, for OpenAI-compatible APIs, CLOUD_API_URL.
+/// The admin's address is trusted, so it may be on the local network.
+fn server_cloud(env: &impl Fn(&str) -> Option<String>) -> Option<ServerCloud> {
+    let provider = env("CLOUD_PROVIDER")?.to_lowercase();
+    let (Some(model), Some(key)) = (env("CLOUD_MODEL"), env("CLOUD_API_KEY")) else {
+        eprintln!("CLOUD_PROVIDER is set but CLOUD_MODEL or CLOUD_API_KEY isn't; using Ollama");
+        return None;
+    };
+    let cloud = match provider.as_str() {
+        "openai" => Cloud::OpenAi {
+            url: env("CLOUD_API_URL").unwrap_or_else(|| OPENAI_URL.into()).trim_end_matches('/').to_string(),
+            key,
+            public_only: false,
+        },
+        "anthropic" => Cloud::Anthropic { key },
+        _ => {
+            eprintln!("Ignoring CLOUD_PROVIDER={provider}: use openai or anthropic. Using Ollama");
+            return None;
+        }
+    };
+    Some(ServerCloud { cloud, model })
 }
 
 /// What Ollama says the model can do, e.g. ["completion", "tools", "thinking"].
@@ -573,7 +722,6 @@ pub fn stream_reply(
     };
 
     let (tx, rx) = mpsc::unbounded::<Bytes>();
-    let think = think && state.can_think;
     actix_web::rt::spawn(run_chat(state, owner, user, think, tx));
     ByteStream::new(rx.map(Ok::<_, ServerFnError>))
 }
@@ -585,7 +733,7 @@ fn encode(event: &StreamEvent) -> Bytes {
 }
 
 /// Why a round stopped early.
-enum Stop {
+pub(crate) enum Stop {
     /// The browser went away; stop quietly.
     Disconnected,
     Failed(String),
@@ -595,9 +743,26 @@ async fn run_chat(state: web::Data<AppState>, owner: Owner, user: StoredEntry, t
     // Returns false once the browser has gone away.
     let send = |event: StreamEvent| tx.unbounded_send(encode(&event)).is_ok();
 
+    let choice = match state.model_for(owner.clone()).await {
+        Ok(choice) => choice,
+        Err(e) => {
+            send(StreamEvent::Error { message: format!("Couldn't load your model settings: {e}") });
+            return;
+        }
+    };
+    let think = think && choice.can_think;
+
     // The model has no clock; tell it the date so "today" and "this week" mean something.
     let today = chrono::Local::now().format("%A, %-d %B %Y, %H:%M");
-    let mut messages = vec![ModelMessage::new("system", format!("{}\n\nCurrent date and time: {today}.", state.system_prompt))];
+    let mut system = format!("{}\n\nCurrent date and time: {today}.", state.system_prompt);
+    if let Some(off) = choice.tools.map(|t| t.off()).filter(|off| !off.is_empty()) {
+        system.push_str(&format!(
+            "\n\nThe user hasn't allowed you to use {} here. Don't call those tools. If they ask for \
+             something that needs them, say they can allow it on the Account page, under Model.",
+            join_list(&off),
+        ));
+    }
+    let mut messages = vec![ModelMessage::new("system", system)];
     let history: Vec<StoredEntry> = match state.db.chat_history(owner.clone()).await {
         Ok(h) => h,
         Err(e) => {
@@ -608,7 +773,7 @@ async fn run_chat(state: web::Data<AppState>, owner: Owner, user: StoredEntry, t
     messages.extend(history.into_iter().flat_map(|s| s.model));
     messages.extend(user.model.iter().cloned());
 
-    let tools = tool_definitions();
+    let tools = allowed_tools(choice.tools.as_ref());
     let context = Some(truncate(&user.entry.content, 90));
     let mut produced: Vec<ModelMessage> = Vec::new(); // this turn's model-side messages
     let mut tools_used: Vec<ToolUse> = Vec::new();
@@ -617,9 +782,9 @@ async fn run_chat(state: web::Data<AppState>, owner: Owner, user: StoredEntry, t
 
     for round in 0..=MAX_TOOL_ROUNDS {
         // The last round offers no tools, which forces a written answer.
-        let offer_tools = round < MAX_TOOL_ROUNDS;
+        let last_round = round == MAX_TOOL_ROUNDS;
         let mut attempt = 0;
-        let (content, calls) = loop {
+        let result = loop {
             // On the retry, the latest user message carries EMPTY_REPLY_HINT.
             let hinted;
             let request: &[ModelMessage] = if attempt == 0 {
@@ -628,7 +793,14 @@ async fn run_chat(state: web::Data<AppState>, owner: Owner, user: StoredEntry, t
                 hinted = with_hint(&messages);
                 &hinted
             };
-            let result = match stream_round(&state, request, offer_tools.then_some(&tools), think, &send, &mut reply, &mut thoughts).await {
+            let mut sink = Sink { send: &send, reply: &mut reply, thoughts: &mut thoughts, content: String::new() };
+            let result = match &choice.cloud {
+                None => stream_ollama(&state, &choice, request, tools.as_ref().filter(|_| !last_round), think, &mut sink).await,
+                Some(cloud) => {
+                    crate::providers::stream_round(&state, &choice, cloud, request, tools.as_ref(), last_round, think, &mut sink).await
+                }
+            };
+            let result = match result {
                 Ok(r) => r,
                 Err(Stop::Disconnected) => return,
                 Err(Stop::Failed(message)) => {
@@ -636,15 +808,19 @@ async fn run_chat(state: web::Data<AppState>, owner: Owner, user: StoredEntry, t
                     return;
                 }
             };
-            let empty = result.0.trim().is_empty() && result.1.is_empty();
-            if empty && attempt == 0 {
+            // Only Ollama drops tool calls it can't parse; cloud replies
+            // aren't retried, since a changed message would discard Claude's
+            // reasoning from earlier rounds.
+            let empty = result.content.trim().is_empty() && result.calls.is_empty();
+            if empty && attempt == 0 && choice.cloud.is_none() {
                 attempt += 1;
                 continue;
             }
             break result;
         };
+        let Round { content, calls, raw } = result;
 
-        if calls.is_empty() || !offer_tools {
+        if calls.is_empty() || last_round {
             if reply.trim().is_empty() {
                 // Never finish silently: say what happened instead of an empty card.
                 let message = if tools_used.is_empty() {
@@ -674,36 +850,62 @@ async fn run_chat(state: web::Data<AppState>, owner: Owner, user: StoredEntry, t
             return;
         }
 
-        let call_message = ModelMessage { tool_calls: Some(calls.clone()), ..ModelMessage::new("assistant", content) };
+        let call_message = ModelMessage { tool_calls: Some(calls.clone()), raw, ..ModelMessage::new("assistant", content) };
         messages.push(call_message.clone());
         produced.push(call_message);
 
         for call in &calls {
-            let (name, result_for_model, tool_use) = run_tool(&state, &owner, call, context.clone()).await;
+            let (name, result_for_model, tool_use) = run_tool(&state, &owner, choice.tools.as_ref(), call, context.clone()).await;
             if let Some(t) = &tool_use {
                 if !send(StreamEvent::Tool { tool: t.clone() }) {
                     return;
                 }
             }
             tools_used.extend(tool_use);
-            let result = ModelMessage { tool_name: Some(name), ..ModelMessage::new("tool", result_for_model) };
+            let result = ModelMessage {
+                tool_name: Some(name),
+                tool_call_id: call["id"].as_str().map(str::to_string),
+                ..ModelMessage::new("tool", result_for_model)
+            };
             messages.push(result.clone());
             produced.push(result);
         }
     }
 }
 
-/// Streams one model response. Text is forwarded to the browser as it
-/// arrives (and appended to `reply`); tool calls are collected and returned.
-async fn stream_round(
+/// The tool definitions a model may use, or None if it may use none.
+fn allowed_tools(cloud_tools: Option<&CloudTools>) -> Option<Value> {
+    let all = tool_definitions();
+    let Some(allowed) = cloud_tools else { return Some(all) };
+    let kept: Vec<Value> = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| allowed.allows(t["function"]["name"].as_str().unwrap_or_default()))
+        .cloned()
+        .collect();
+    (!kept.is_empty()).then_some(Value::Array(kept))
+}
+
+/// "a", "a and b", "a, b and c".
+fn join_list(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Streams one Ollama response. Text is forwarded to the browser as it
+/// arrives (and appended to the reply); tool calls are collected and returned.
+async fn stream_ollama(
     state: &AppState,
+    choice: &ModelChoice,
     messages: &[ModelMessage],
     tools: Option<&Value>,
     think: bool,
-    send: &impl Fn(StreamEvent) -> bool,
-    reply: &mut String,
-    thoughts: &mut String,
-) -> Result<(String, Vec<Value>), Stop> {
+    sink: &mut Sink<'_>,
+) -> Result<Round, Stop> {
     let (num_ctx, num_predict) = if think {
         (state.num_ctx.max(THINKING_NUM_CTX), state.num_predict.max(THINKING_NUM_PREDICT))
     } else {
@@ -719,7 +921,7 @@ async fn stream_round(
     };
 
     let request = state.client.post(&state.chat_url).json(&body).send();
-    let response = wait_for_model(state, request, send)
+    let response = wait_for_model(state, choice, request, sink.send)
         .await?
         .map_err(|e| Stop::Failed(format!("Could not reach Ollama at {}: {e}", state.chat_url)))?;
 
@@ -732,11 +934,9 @@ async fn stream_round(
 
     let mut chunks = response.bytes_stream();
     let mut buffer: Vec<u8> = Vec::new();
-    let mut content = String::new();
     let mut calls: Vec<Value> = Vec::new();
-    let mut first_text = true;
 
-    while let Some(chunk) = wait_for_model(state, chunks.next(), send).await? {
+    while let Some(chunk) = wait_for_model(state, choice, chunks.next(), sink.send).await? {
         let chunk = chunk.map_err(|e| Stop::Failed(format!("Lost connection to Ollama: {e}")))?;
         buffer.extend_from_slice(&chunk);
 
@@ -754,44 +954,36 @@ async fn stream_round(
             if let Some(message) = parsed.message {
                 calls.extend(message.tool_calls);
                 if !message.thinking.is_empty() {
-                    thoughts.push_str(&message.thinking);
-                    if !send(StreamEvent::Thinking { text: message.thinking }) {
-                        return Err(Stop::Disconnected);
-                    }
+                    sink.thinking(message.thinking)?;
                 }
                 if !message.content.is_empty() {
-                    let mut text = message.content;
-                    // Separate text written after a tool call from text before it.
-                    if first_text && !reply.is_empty() && !reply.ends_with(char::is_whitespace) {
-                        text.insert_str(0, "\n\n");
-                    }
-                    first_text = false;
-                    content.push_str(&text);
-                    reply.push_str(&text);
-                    if !send(StreamEvent::Token { text }) {
-                        return Err(Stop::Disconnected); // dropping the request stops generation
-                    }
+                    sink.text(message.content)?;
                 }
             }
             if parsed.done {
-                if parsed.done_reason.as_deref() == Some("length") && content.trim().is_empty() && calls.is_empty() {
+                if parsed.done_reason.as_deref() == Some("length") && sink.content.trim().is_empty() && calls.is_empty() {
                     return Err(Stop::Failed(if think {
                         "The model ran out of room while thinking. Try a simpler question, or turn off Think.".into()
                     } else {
                         "The model's reply was too long and was cut off.".into()
                     }));
                 }
-                return Ok((content, calls));
+                return Ok(Round { content: std::mem::take(&mut sink.content), calls, raw: None });
             }
         }
     }
     Err(Stop::Failed("Ollama closed the connection before finishing the reply.".into()))
 }
 
-/// Waits for `step` (Ollama's response or its next piece). While it's slow,
-/// tells the browser what the model is doing; gives up after the reply
-/// timeout. Dropping `step` closes the request, which stops Ollama too.
-async fn wait_for_model<T>(state: &AppState, step: impl Future<Output = T>, send: &impl Fn(StreamEvent) -> bool) -> Result<T, Stop> {
+/// Waits for `step` (the model's response or its next piece). While it's
+/// slow, tells the browser what the model is doing; gives up after the reply
+/// timeout. Dropping `step` closes the request, which stops the model too.
+pub(crate) async fn wait_for_model<T>(
+    state: &AppState,
+    choice: &ModelChoice,
+    step: impl Future<Output = T>,
+    send: &dyn Fn(StreamEvent) -> bool,
+) -> Result<T, Stop> {
     let deadline = tokio::time::Instant::now() + state.reply_timeout;
     let mut next_notice = tokio::time::Instant::now() + STATUS_AFTER;
     let mut noticed = false;
@@ -807,16 +999,20 @@ async fn wait_for_model<T>(state: &AppState, step: impl Future<Output = T>, send
             _ = tokio::time::sleep_until(next_notice.min(deadline)) => {
                 if tokio::time::Instant::now() >= deadline {
                     let minutes = state.reply_timeout.as_secs().div_ceil(60);
+                    let hint = if choice.cloud.is_none() {
+                        " It may be too large for this computer: “ollama ps” shows whether it runs on the graphics card."
+                    } else {
+                        ""
+                    };
                     return Err(Stop::Failed(format!(
-                        "The model sent nothing for {minutes} minute{}, so Terrarium stopped waiting. \
-                         It may be too large for this computer: “ollama ps” shows whether it runs on the \
-                         graphics card. OLLAMA_TIMEOUT sets how long to wait.",
+                        "The model sent nothing for {minutes} minute{}, so Terrarium stopped waiting.{hint} \
+                         OLLAMA_TIMEOUT sets how long to wait.",
                         if minutes == 1 { "" } else { "s" },
                     )));
                 }
                 // Sent every time, not only when it changes: a failed send
                 // means the browser has gone, so stop waiting for the model.
-                if !send(StreamEvent::Status { message: Some(loading_notice(state).await) }) {
+                if !send(StreamEvent::Status { message: Some(loading_notice(state, choice).await) }) {
                     return Err(Stop::Disconnected);
                 }
                 noticed = true;
@@ -826,9 +1022,9 @@ async fn wait_for_model<T>(state: &AppState, step: impl Future<Output = T>, send
     }
 }
 
-/// What the model is probably doing while it's quiet, from Ollama's list of
-/// loaded models.
-async fn loading_notice(state: &AppState) -> String {
+/// What the model is probably doing while it's quiet. For Ollama, from its
+/// list of loaded models.
+async fn loading_notice(state: &AppState, choice: &ModelChoice) -> String {
     #[derive(Deserialize)]
     struct Ps {
         #[serde(default)]
@@ -843,7 +1039,10 @@ async fn loading_notice(state: &AppState) -> String {
         #[serde(default)]
         size_vram: u64,
     }
-    let model = &state.model;
+    let model = &choice.model;
+    if choice.cloud.is_some() {
+        return format!("Waiting for {model} ({})…", choice.label);
+    }
     let ps = async { state.client.get(&state.ps_url).send().await?.error_for_status()?.json::<Ps>().await };
     let Ok(Ok(ps)) = tokio::time::timeout(Duration::from_secs(2), ps).await else {
         return "Waiting for the model…".into();
@@ -865,9 +1064,20 @@ async fn loading_notice(state: &AppState) -> String {
 
 /// Runs one tool call. Returns the tool name, the text the model sees, and
 /// what to show in the UI.
-async fn run_tool(state: &AppState, owner: &Owner, call: &Value, context: Option<String>) -> (String, String, Option<ToolUse>) {
+async fn run_tool(
+    state: &AppState,
+    owner: &Owner,
+    cloud_tools: Option<&CloudTools>,
+    call: &Value,
+    context: Option<String>,
+) -> (String, String, Option<ToolUse>) {
     let function = &call["function"];
     let name = function["name"].as_str().unwrap_or_default().to_string();
+    if cloud_tools.is_some_and(|t| !t.allows(&name)) {
+        let for_model = format!("Error: the user hasn't allowed you to use '{name}'.");
+        let shown = ToolUse { tool: ToolKind::Unknown, input: name.clone(), output: "Not allowed for this model".into(), ok: false, link: None };
+        return (name, for_model, Some(shown));
+    }
     // Arguments normally arrive as an object, but some models send a JSON string.
     let args = match &function["arguments"] {
         Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),

@@ -156,6 +156,9 @@ const MIGRATIONS: &[&str] = &[
         created_ms INTEGER NOT NULL,
         expires_ms INTEGER NOT NULL
     );",
+    // Each person's choice of model: the server's, or their own cloud API
+    // key (sealed with their data key, like their notes).
+    "ALTER TABLE users ADD COLUMN model_settings BLOB;",
 ];
 
 /// Oldest articles beyond this many per feed are dropped after a refresh.
@@ -737,6 +740,28 @@ impl Db {
 
     pub async fn delete_note(&self, owner: Owner, id: i64) -> Result<(), String> {
         self.run(move |c| c.execute("DELETE FROM notes WHERE id = ?1 AND user_id = ?2", params![id, owner.id]).map(|_| ())).await
+    }
+}
+
+// ---------------- Model settings ----------------
+
+impl Db {
+    /// The user's model settings, if they've saved any.
+    pub async fn model_settings<T: serde::de::DeserializeOwned + Send + 'static>(&self, owner: Owner) -> Result<Option<T>, String> {
+        self.run(move |c| {
+            let sealed: Option<Vec<u8>> =
+                c.query_row("SELECT model_settings FROM users WHERE id = ?1", params![owner.id], |r| r.get(0))?;
+            sealed.map(|s| owner.open("model_settings", &s)).transpose()
+        })
+        .await
+    }
+
+    pub async fn set_model_settings<T: Serialize + Send + 'static>(&self, owner: Owner, settings: T) -> Result<(), String> {
+        self.run(move |c| {
+            c.execute("UPDATE users SET model_settings = ?2 WHERE id = ?1", params![owner.id, owner.seal("model_settings", &settings)])
+                .map(|_| ())
+        })
+        .await
     }
 }
 

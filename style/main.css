@@ -663,6 +663,7 @@ button:disabled { cursor: default; }
 }
 .typing span:nth-child(2) { animation-delay: 0.15s; }
 .typing span:nth-child(3) { animation-delay: 0.3s; }
+.model-via { opacity: 0.7; }
 /* Shown under a reply while the model is slow to start */
 .model-status { font-size: 12px; color: var(--ink-soft); margin: 4px 0 0 2px; }
 @keyframes bead {
@@ -2228,6 +2229,19 @@ html[data-theme="dorfic"] {
 .account-who { margin: 0 0 12px; font-size: 14px; }
 .account-form { max-width: 340px; margin-bottom: 8px; }
 .account-form .aero-btn { align-self: flex-start; }
+.model-form { max-width: 480px; }
+.model-own, .model-tools { display: flex; flex-direction: column; gap: 10px; }
+.model-own > .auth-note, .model-own > div > .auth-note, .model-tools > .auth-note { margin: -4px 0 0; }
+.model-tools h3 { margin: 8px 0 0; }
+.auth-field select {
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  border-radius: 3px;
+  border: 1px solid var(--field-line);
+  background: var(--field);
+}
 .device-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
 .device { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-size: 13px; }
 .device + .device { border-top: 1px solid var(--line-soft); }

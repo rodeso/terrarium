@@ -10,6 +10,7 @@ pub mod chat;
 pub mod dates;
 pub mod emoji;
 pub mod markdown;
+pub mod models;
 pub mod news;
 pub mod notes;
 pub mod search;
@@ -20,6 +21,8 @@ pub mod accounts;
 pub mod db;
 #[cfg(feature = "ssr")]
 pub mod feeds;
+#[cfg(feature = "ssr")]
+pub mod providers;
 #[cfg(feature = "ssr")]
 pub mod server;
 #[cfg(feature = "ssr")]

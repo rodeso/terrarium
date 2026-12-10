@@ -10,6 +10,18 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Added
+
+- Cloud models. Anyone can use their own API key for an OpenAI-compatible API
+  (OpenAI, OpenRouter, Groq, Mistral, DeepSeek and others) or Anthropic,
+  under Account → Model. The key is encrypted like their notes. The admin
+  can also make a cloud model the server's model for everyone with
+  `CLOUD_PROVIDER`, `CLOUD_MODEL`, `CLOUD_API_KEY` and `CLOUD_API_URL`.
+- With a cloud model, each person chooses which tools it may use. The
+  calculator and web search are on by default; notes, the calendar and news
+  are off, so they aren't sent to the provider unless allowed.
+- The chat's model label shows who runs a cloud model.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

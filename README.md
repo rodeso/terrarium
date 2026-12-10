@@ -49,7 +49,7 @@ skies and green leaves. And everything runs on your own machine.
 
 | | |
 |---|---|
-| **Chat** | Streams replies from a local [Ollama](https://ollama.com) model, with Markdown, code blocks, file attachments and an optional Think mode. |
+| **Chat** | Streams replies from a local [Ollama](https://ollama.com) model, or from a cloud model (OpenAI-compatible or Anthropic) with your own API key, with Markdown, code blocks, file attachments and an optional Think mode. |
 | **Tools** | The assistant can calculate, search and write notes, read the news, check and add calendar events, and search the web. Every step shows in the reply, with a link to what it used. |
 | **Search** | Web search through your own [SearXNG](https://docs.searxng.org), with no account and no tracking cookies. |
 | **Calendar** | Month view with timed and all-day events. |
@@ -60,8 +60,10 @@ skies and green leaves. And everything runs on your own machine.
 
 ## Private by design
 
-- **Local models.** Chat runs on Ollama with the model you pick. Nothing goes
-  to an AI company.
+- **Local models by default.** Chat runs on Ollama with the model you pick,
+  and nothing goes to an AI company. If you choose a cloud model instead, you
+  decide which tools it may use, so your notes, calendar and news stay home
+  unless you allow them.
 - **Encrypted at rest.** Notes, events, chats and calculations are encrypted
   with XChaCha20-Poly1305, using a key only your password or recovery key
   unlocks.

@@ -78,6 +78,9 @@ pub struct ChatEntry {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ChatInfo {
     pub model: String,
+    /// Who runs a cloud model, e.g. "Anthropic"; None for the server's Ollama.
+    #[serde(default)]
+    pub provider: Option<String>,
     /// Whether the model supports thinking (shows the Think toggle).
     pub can_think: bool,
     pub messages: Vec<ChatEntry>,
@@ -388,11 +391,15 @@ pub fn ChatPage() -> impl IntoView {
                 <span class="spacer"></span>
                 <Suspense fallback=|| ()>
                     {move || Suspend::new(async move {
-                        info.await.ok().map(|i| view! {
-                            <span class="model-pill" title="Model">
+                        info.await.ok().map(|i| {
+                            let title = i.provider.as_ref().map_or("Model".to_string(), |p| format!("Cloud model, run by {p}"));
+                            view! {
+                            <span class="model-pill" title=title>
                                 <span class="status-dot" aria-hidden="true"></span>
                                 {i.model}
+                                {i.provider.map(|p| view! { <span class="model-via">{format!(" · {p}")}</span> })}
                             </span>
+                            }
                         })
                     })}
                 </Suspense>
