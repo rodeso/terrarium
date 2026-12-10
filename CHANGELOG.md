@@ -22,6 +22,11 @@ that section into a version when you release.
 
 - Refreshing news for one account no longer stops another account's refresh
   from running at the same time.
+- A reply no longer waits forever when the model is slow or stuck. While the
+  model loads or reads the conversation, the chat says so, including when it
+  runs on the processor instead of the graphics card. After 10 minutes with
+  nothing from the model (`OLLAMA_TIMEOUT`) it stops with an error, and
+  connecting to Ollama gives up after a minute.
 - Copy buttons (code blocks, recovery keys, invite links) work when
   Terrarium is opened over plain HTTP from another device, where browsers
   don't offer the clipboard API.

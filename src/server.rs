@@ -13,7 +13,8 @@ use leptos::prelude::ServerFnError;
 use leptos::server_fn::{Bytes, codec::ByteStream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::future::Future;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 
 /// Sent as the first message of every conversation. Never stored in history
@@ -105,6 +106,21 @@ const DEFAULT_NUM_CTX: u32 = 8192;
 /// is full, which takes minutes and blocks every other request meanwhile.
 const DEFAULT_NUM_PREDICT: i32 = 2048;
 
+/// How long to wait for a connection to Ollama. Without it, an address that
+/// drops packets (a firewall, a sleeping machine) hangs for minutes. A full
+/// minute, because Ollama on another machine may be slow to answer.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long the model may go without sending anything before Terrarium stops
+/// waiting. Generous, because on a processor a large model can take minutes
+/// to load and read a long conversation. Override with OLLAMA_TIMEOUT (seconds).
+const DEFAULT_REPLY_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// When the model is quiet for this long, the browser is told why, and
+/// again every STATUS_INTERVAL after that (which also notices a closed tab).
+const STATUS_AFTER: Duration = Duration::from_secs(3);
+const STATUS_INTERVAL: Duration = Duration::from_secs(5);
+
 /// Most tool rounds per reply, so a confused model can't loop forever.
 const MAX_TOOL_ROUNDS: usize = 4;
 
@@ -158,6 +174,8 @@ pub struct AppState {
     pub search_url: String,
     client: reqwest::Client,
     chat_url: String,
+    /// Ollama's list of loaded models, for the loading notice.
+    ps_url: String,
     model: String,
     system_prompt: String,
     /// None = use the model's own default.
@@ -166,6 +184,7 @@ pub struct AppState {
     can_think: bool,
     num_ctx: u32,
     num_predict: i32,
+    reply_timeout: Duration,
 }
 
 impl AppState {
@@ -201,8 +220,19 @@ impl AppState {
             }
             None => DEFAULT_NUM_PREDICT,
         };
+        let reply_timeout = match env("OLLAMA_TIMEOUT").map(|n| n.parse::<u64>()) {
+            Some(Ok(n)) if n >= 30 => Duration::from_secs(n),
+            Some(_) => {
+                eprintln!("Ignoring invalid OLLAMA_TIMEOUT; using {}", DEFAULT_REPLY_TIMEOUT.as_secs());
+                DEFAULT_REPLY_TIMEOUT
+            }
+            None => DEFAULT_REPLY_TIMEOUT,
+        };
         let base_prompt = env("OLLAMA_SYSTEM_PROMPT").unwrap_or_else(|| DEFAULT_SYSTEM_PROMPT.into());
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .build()
+            .expect("the HTTP client's settings are valid");
         let can_think = model_capabilities(&client, &base, &model).await.iter().any(|c| c == "thinking");
         println!("Model: {model} (thinking {})", if can_think { "supported" } else { "not supported" });
         let db = crate::db::Db::open_from_env().unwrap_or_else(|e| panic!("{e}"));
@@ -217,12 +247,14 @@ impl AppState {
             search_url,
             client,
             chat_url: format!("{base}/api/chat"),
+            ps_url: format!("{base}/api/ps"),
             model,
             system_prompt: format!("{base_prompt}\n\n{TOOL_INSTRUCTIONS}"),
             temperature,
             can_think,
             num_ctx,
             num_predict,
+            reply_timeout,
         }
     }
 
@@ -686,12 +718,9 @@ async fn stream_round(
         options: OllamaOptions { temperature: state.temperature, num_ctx, num_predict },
     };
 
-    let response = state
-        .client
-        .post(&state.chat_url)
-        .json(&body)
-        .send()
-        .await
+    let request = state.client.post(&state.chat_url).json(&body).send();
+    let response = wait_for_model(state, request, send)
+        .await?
         .map_err(|e| Stop::Failed(format!("Could not reach Ollama at {}: {e}", state.chat_url)))?;
 
     if !response.status().is_success() {
@@ -707,7 +736,7 @@ async fn stream_round(
     let mut calls: Vec<Value> = Vec::new();
     let mut first_text = true;
 
-    while let Some(chunk) = chunks.next().await {
+    while let Some(chunk) = wait_for_model(state, chunks.next(), send).await? {
         let chunk = chunk.map_err(|e| Stop::Failed(format!("Lost connection to Ollama: {e}")))?;
         buffer.extend_from_slice(&chunk);
 
@@ -757,6 +786,81 @@ async fn stream_round(
         }
     }
     Err(Stop::Failed("Ollama closed the connection before finishing the reply.".into()))
+}
+
+/// Waits for `step` (Ollama's response or its next piece). While it's slow,
+/// tells the browser what the model is doing; gives up after the reply
+/// timeout. Dropping `step` closes the request, which stops Ollama too.
+async fn wait_for_model<T>(state: &AppState, step: impl Future<Output = T>, send: &impl Fn(StreamEvent) -> bool) -> Result<T, Stop> {
+    let deadline = tokio::time::Instant::now() + state.reply_timeout;
+    let mut next_notice = tokio::time::Instant::now() + STATUS_AFTER;
+    let mut noticed = false;
+    tokio::pin!(step);
+    loop {
+        tokio::select! {
+            out = &mut step => {
+                if noticed && !send(StreamEvent::Status { message: None }) {
+                    return Err(Stop::Disconnected);
+                }
+                return Ok(out);
+            }
+            _ = tokio::time::sleep_until(next_notice.min(deadline)) => {
+                if tokio::time::Instant::now() >= deadline {
+                    let minutes = state.reply_timeout.as_secs().div_ceil(60);
+                    return Err(Stop::Failed(format!(
+                        "The model sent nothing for {minutes} minute{}, so Terrarium stopped waiting. \
+                         It may be too large for this computer: “ollama ps” shows whether it runs on the \
+                         graphics card. OLLAMA_TIMEOUT sets how long to wait.",
+                        if minutes == 1 { "" } else { "s" },
+                    )));
+                }
+                // Sent every time, not only when it changes: a failed send
+                // means the browser has gone, so stop waiting for the model.
+                if !send(StreamEvent::Status { message: Some(loading_notice(state).await) }) {
+                    return Err(Stop::Disconnected);
+                }
+                noticed = true;
+                next_notice = tokio::time::Instant::now() + STATUS_INTERVAL;
+            }
+        }
+    }
+}
+
+/// What the model is probably doing while it's quiet, from Ollama's list of
+/// loaded models.
+async fn loading_notice(state: &AppState) -> String {
+    #[derive(Deserialize)]
+    struct Ps {
+        #[serde(default)]
+        models: Vec<Loaded>,
+    }
+    #[derive(Deserialize)]
+    struct Loaded {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        size: u64,
+        #[serde(default)]
+        size_vram: u64,
+    }
+    let model = &state.model;
+    let ps = async { state.client.get(&state.ps_url).send().await?.error_for_status()?.json::<Ps>().await };
+    let Ok(Ok(ps)) = tokio::time::timeout(Duration::from_secs(2), ps).await else {
+        return "Waiting for the model…".into();
+    };
+    // Ollama names untagged models "name:latest".
+    let wanted = if model.contains(':') { model.clone() } else { format!("{model}:latest") };
+    match ps.models.iter().find(|m| m.name == wanted) {
+        None => format!("Loading {model} into memory. The first message after a while takes longer."),
+        Some(m) if m.size_vram == 0 => {
+            format!("Reading the conversation. {model} is running on the processor, not the graphics card, so this can take minutes.")
+        }
+        Some(m) if m.size_vram < m.size => {
+            let percent = m.size_vram * 100 / m.size.max(1);
+            format!("Reading the conversation. Only {percent}% of {model} fits on the graphics card, so this may be slow.")
+        }
+        Some(_) => "Reading the conversation…".into(),
+    }
 }
 
 /// Runs one tool call. Returns the tool name, the text the model sees, and

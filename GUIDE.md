@@ -153,6 +153,7 @@ Everything is set with environment variables. All are optional.
 | `OLLAMA_TEMPERATURE` | model's own (0.3 for Mistral models) | Sampling temperature, 0–2 |
 | `OLLAMA_NUM_CTX` | `8192` | Context window in tokens (minimum 512; at least 12288 in Think mode) |
 | `OLLAMA_NUM_PREDICT` | `2048` | Most tokens per response (minimum 64; at least 8192 in Think mode) |
+| `OLLAMA_TIMEOUT` | `600` | Seconds the model may send nothing before Terrarium stops waiting for a reply (minimum 30) |
 | `OLLAMA_SYSTEM_PROMPT` | built-in | Replaces the base system prompt. The tool instructions are always appended |
 | `TERRARIUM_DB` | `data/terrarium.db` | SQLite database file, created on first run |
 | `TERRARIUM_KEY_FILE` | `terrarium-server.key` next to the database | The server's OPAQUE key, created on first run (see [Accounts and encryption](#accounts-and-encryption)) |

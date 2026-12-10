@@ -96,6 +96,9 @@ pub enum StreamEvent {
     Token { text: String },
     Thinking { text: String },
     Tool { tool: ToolUse },
+    /// What the model is doing while it's slow to start (e.g. loading into
+    /// memory). None clears the notice.
+    Status { message: Option<String> },
     Error { message: String },
     Done,
 }
@@ -154,6 +157,8 @@ struct UiMessage {
     tools: ArcRwSignal<Vec<ToolUse>>,
     thinking: ArcRwSignal<String>,
     streaming: ArcRwSignal<bool>,
+    /// A notice shown while the model is slow to start.
+    status: ArcRwSignal<Option<String>>,
 }
 
 #[derive(Clone)]
@@ -204,6 +209,7 @@ impl Chat {
             tools: ArcRwSignal::new(Vec::new()),
             thinking: ArcRwSignal::new(String::new()),
             streaming: ArcRwSignal::new(false),
+            status: ArcRwSignal::new(None),
         };
         self.messages.update(|m| m.push(message.clone()));
         message
@@ -225,6 +231,7 @@ impl Chat {
                 tools: ArcRwSignal::new(e.tools),
                 thinking: ArcRwSignal::new(e.thinking.unwrap_or_default()),
                 streaming: ArcRwSignal::new(false),
+                status: ArcRwSignal::new(None),
             })
             .collect::<Vec<_>>();
         self.next_id.set_value(start + messages.len());
@@ -262,6 +269,7 @@ impl Chat {
         spawn_local(async move {
             let result = stream_reply(text, attachment, think, &reply, || scroll_to_bottom(chat.scroller, false)).await;
             reply.streaming.set(false);
+            reply.status.set(None);
             if let Err(error) = result {
                 let empty = reply.content.with_untracked(String::is_empty)
                     && reply.tools.with_untracked(Vec::is_empty)
@@ -327,14 +335,21 @@ async fn stream_reply(
             let line: Vec<u8> = buffer.drain(..=pos).collect();
             match serde_json::from_slice::<StreamEvent>(&line) {
                 Ok(StreamEvent::Token { text }) => {
+                    reply.status.set(None);
                     reply.content.update(|c| c.push_str(&text));
                     on_progress();
                 }
                 Ok(StreamEvent::Thinking { text }) => {
+                    reply.status.set(None);
                     reply.thinking.update(|t| t.push_str(&text));
                 }
                 Ok(StreamEvent::Tool { tool }) => {
+                    reply.status.set(None);
                     reply.tools.update(|t| t.push(tool));
+                    on_progress();
+                }
+                Ok(StreamEvent::Status { message }) => {
+                    reply.status.set(message);
                     on_progress();
                 }
                 Ok(StreamEvent::Error { message }) => return Err(message),
@@ -456,6 +471,7 @@ fn Message(message: UiMessage) -> impl IntoView {
     let streaming = RwSignal::from(message.streaming);
     let tools = RwSignal::from(message.tools);
     let thinking = RwSignal::from(message.thinking);
+    let status = RwSignal::from(message.status);
     let attachment = message
         .attachment
         .map(|name| view! { <div class="attachment"><span class="emoji">"📄"</span> {name}</div> });
@@ -515,6 +531,9 @@ fn Message(message: UiMessage) -> impl IntoView {
                                 <div class="typing"><span></span><span></span><span></span></div>
                             </Show>
                         </div>
+                    </Show>
+                    <Show when=move || streaming.get() && status.with(Option::is_some)>
+                        <p class="model-status" role="status">{move || status.get().unwrap_or_default()}</p>
                     </Show>
                 </div>
             </div>
