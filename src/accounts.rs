@@ -920,7 +920,11 @@ mod tests {
             let restarted = Accounts::for_tests();
             let (user, _) = restarted.device_user(&db, &device, false).await.unwrap();
             assert_eq!(user.key.bytes(), data_key.bytes());
-            assert!(restarted.device_user(&db, &format!("{}x", &device[..device.len() - 1]), false).await.is_none());
+            // Changed at its start: the last letter also holds two spare bits,
+            // so another letter there can still spell the same secret.
+            let (device_id, secret) = device.split_once('.').unwrap();
+            let other = if secret.starts_with('A') { "B" } else { "A" };
+            assert!(restarted.device_user(&db, &format!("{device_id}.{other}{}", &secret[1..]), false).await.is_none());
 
             // The recovery key sets a new password, signs devices out, and is replaced.
             assert!(accounts.recover_start(&db, "Rodri", "AAAA-BBBB", &[]).await.is_err());
