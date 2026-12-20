@@ -73,12 +73,40 @@ pub async fn clear_done_todos() -> Result<(), ServerFnError> {
 
 /// The checklist itself; `gadgets.rs` gives it a frame on the desktop.
 /// Changes show at once and are undone if the server refuses them.
+/// The list on screen, shared so the gadget and the app show the same thing.
+#[derive(Clone, Copy)]
+pub struct Todos {
+    list: RwSignal<Vec<Todo>>,
+    loaded: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+}
+
+impl Todos {
+    pub fn new() -> Self {
+        Self { list: RwSignal::new(Vec::new()), loaded: RwSignal::new(false), error: RwSignal::new(None) }
+    }
+}
+
+impl Default for Todos {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The list as an app of its own, for phones.
+#[component]
+pub fn TodoPage() -> impl IntoView {
+    view! {
+        <section class="pane todo-pane">
+            <TodoList />
+        </section>
+    }
+}
+
 #[component]
 pub fn TodoList() -> impl IntoView {
-    let todos: RwSignal<Vec<Todo>> = RwSignal::new(Vec::new());
-    let loaded = RwSignal::new(false);
+    let Todos { list: todos, loaded, error } = expect_context::<Todos>();
     let text = RwSignal::new(String::new());
-    let error: RwSignal<Option<String>> = RwSignal::new(None);
     let busy = RwSignal::new(false);
 
     let load = move || {

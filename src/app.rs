@@ -83,6 +83,7 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/news") view=DesktopPage />
                 <Route path=path!("/news/:id") view=DesktopPage />
                 <Route path=path!("/calculator") view=DesktopPage />
+                <Route path=path!("/todo") view=DesktopPage />
                 <Route path=path!("/account") view=DesktopPage />
                 // Signed out.
                 <Route path=path!("/login") view=LoginPage />

@@ -20,6 +20,7 @@ use crate::gadgets::{Gadget, GadgetKind, Gadgets, SavedSpot};
 use crate::news::NewsPage;
 use crate::notes::NotesPage;
 use crate::search::{self, SearchPage};
+use crate::todos::{TodoPage, Todos};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
@@ -27,10 +28,10 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsCast;
 
 /// Must match `--taskbar` in style/main.css.
-const TASKBAR: f64 = 44.0;
-/// Narrower than this, windows fill the screen instead of floating.
-/// Must match the desktop's media query in style/main.css.
-const COMPACT_BELOW: f64 = 760.0;
+const TASKBAR: f64 = 48.0;
+/// Phones: one app at a time with a row of tabs, instead of a desktop.
+/// Must match the phone media query in style/main.css.
+const PHONE: &str = "(max-width: 759.98px), (max-height: 499.98px) and (pointer: coarse)";
 /// How far the pointer moves before a press becomes a drag.
 pub(crate) const DRAG_SLOP: f64 = 4.0;
 /// Where the layout is kept in localStorage.
@@ -49,13 +50,22 @@ pub enum AppId {
     Notes,
     News,
     Calculator,
+    Todo,
     Account,
 }
 
 /// To add an app: add it here, in [`AppId::about`] and [`AppPage`], and add
 /// its addresses to the routes in `app.rs`.
-const APPS: [AppId; 7] =
-    [AppId::Chat, AppId::Search, AppId::Calendar, AppId::Notes, AppId::News, AppId::Calculator, AppId::Account];
+const APPS: [AppId; 8] = [
+    AppId::Chat,
+    AppId::Search,
+    AppId::Calendar,
+    AppId::Notes,
+    AppId::News,
+    AppId::Calculator,
+    AppId::Todo,
+    AppId::Account,
+];
 
 struct About {
     label: &'static str,
@@ -77,9 +87,17 @@ impl AppId {
             AppId::Notes => ("Notes", "/notes", "icon-notes", (860.0, 580.0), (340.0, 300.0)),
             AppId::News => ("Newsstand", "/news", "icon-news", (960.0, 640.0), (340.0, 320.0)),
             AppId::Calculator => ("Calculator", "/calculator", "icon-calc", (760.0, 600.0), (320.0, 420.0)),
+            AppId::Todo => ("To-do", "/todo", "icon-todo", (360.0, 460.0), (280.0, 260.0)),
             AppId::Account => ("Account", "/account", "icon-account", (640.0, 620.0), (340.0, 320.0)),
         };
         About { label, path, icon, size, min }
+    }
+
+    /// Has a desktop icon and a place in the taskbar and Start menu. Account
+    /// is reached by the username instead, and the to-do list is a gadget
+    /// there; its app is for phones.
+    fn pinned(self) -> bool {
+        !matches!(self, AppId::Todo | AppId::Account)
     }
 
     /// The app an address belongs to: "/notes/12" → Notes.
@@ -245,6 +263,8 @@ pub struct Desktop {
     focused: RwSignal<Option<AppId>>,
     /// The browser window's size.
     viewport: RwSignal<(f64, f64)>,
+    /// Showing the phone layout (see [`PHONE`]).
+    phone: RwSignal<bool>,
     /// Where the window being dragged would snap to if dropped now.
     preview: RwSignal<Snap>,
     /// Something is being dragged; the layout is saved when it's dropped.
@@ -288,6 +308,7 @@ impl Desktop {
             windows: APPS.map(Win::new),
             focused: RwSignal::new(None),
             viewport: RwSignal::new((1280.0, 800.0)),
+            phone: RwSignal::new(false),
             preview: RwSignal::new(Snap::None),
             dragging: RwSignal::new(false),
             ready: RwSignal::new(false),
@@ -309,17 +330,12 @@ impl Desktop {
         (w, (h - TASKBAR).max(200.0))
     }
 
-    fn compact(&self) -> bool {
-        self.viewport.with(|v| v.0 < COMPACT_BELOW)
-    }
-
     /// Where a window is drawn. A floating window that no longer fits
     /// (a smaller browser window, say) is drawn smaller or moved into
     /// reach, but keeps its own rectangle for when there's room again.
     fn placed(&self, win: &Win) -> Rect {
         let (w, h) = self.area();
-        let snap = if self.compact() { Snap::Full } else { win.snap.get() };
-        place(win.rect.get(), snap, (w, h))
+        place(win.rect.get(), win.snap.get(), (w, h))
     }
 
     /// Opens an address in the app it belongs to. Returns false if it isn't
@@ -340,7 +356,10 @@ impl Desktop {
         if !win.open.get_untracked() {
             if win.rect.with_untracked(|r| r.w <= 0.0) {
                 let others = self.windows.iter().filter(|w| w.open.get_untracked()).count();
-                win.rect.set(untrack(|| first_rect(app.about().size, self.area(), others)));
+                // Phones don't use it, so it's sized for a desktop in case
+                // the browser window is widened later.
+                let area = if self.phone.get_untracked() { (1280.0, 752.0) } else { untrack(|| self.area()) };
+                win.rect.set(first_rect(app.about().size, area, others));
             }
             win.open.set(true);
         }
@@ -483,6 +502,10 @@ impl Desktop {
             if let (Some(w), Some(h)) = (size(window().inner_width()), size(window().inner_height())) {
                 desktop.viewport.set((w, h));
             }
+            let phone = window().match_media(PHONE).ok().flatten().is_some_and(|m| m.matches());
+            if desktop.phone.get_untracked() != phone {
+                desktop.phone.set(phone);
+            }
         };
         measure();
         let resize = window_event_listener(leptos::ev::resize, move |_| measure());
@@ -572,6 +595,7 @@ fn resize(from: Rect, edge: (i8, i8), (dx, dy): (f64, f64), min: (f64, f64)) -> 
 pub fn DesktopPage() -> impl IntoView {
     let desktop = Desktop::new();
     provide_context(desktop);
+    provide_context(Todos::new());
     let chat = expect_context::<Chat>();
 
     Effect::new(move |_| untrack(|| desktop.start()));
@@ -589,6 +613,45 @@ pub fn DesktopPage() -> impl IntoView {
         if chat.unseen.get() && desktop.focused.get() == Some(AppId::Chat) {
             chat.unseen.set(false);
         }
+    });
+
+    // A phone always shows an app; there's no desktop to go back to.
+    Effect::new(move |_| {
+        if desktop.ready.get() && desktop.phone.get() && desktop.focused.get().is_none() {
+            untrack(|| {
+                desktop.focus_next();
+                if desktop.focused.get().is_none() {
+                    desktop.launch(AppId::Chat);
+                }
+            });
+        }
+    });
+    // On a phone, the back button returns to what was showing before. Each
+    // step is kept in the history entry, as the address bar always says "/".
+    Effect::new(move |_| {
+        if !desktop.ready.get() || !desktop.phone.get() {
+            return;
+        }
+        let Some(address) = desktop.focused.get().map(|app| desktop.win(app).address.get()) else { return };
+        let Ok(history) = window().history() else { return };
+        let shown = history.state().ok().and_then(|s| s.as_string());
+        if shown.as_ref() == Some(&address) {
+            return;
+        }
+        let state = wasm_bindgen::JsValue::from_str(&address);
+        let _ = match shown {
+            Some(_) => history.push_state(&state, ""),
+            None => history.replace_state(&state, ""),
+        };
+    });
+    Effect::new(move |_| {
+        let back = window_event_listener(leptos::ev::popstate, move |_| {
+            let address = window().history().ok().and_then(|h| h.state().ok()).and_then(|s| s.as_string());
+            if let Some(address) = address.filter(|_| desktop.phone.get_untracked()) {
+                desktop.open(&address);
+            }
+        });
+        on_cleanup(move || back.remove());
     });
 
     // Links to an app's address open in that app's window. Clicks meant for
@@ -617,10 +680,11 @@ pub fn DesktopPage() -> impl IntoView {
     view! {
         <Title text=title />
         <div class="desktop" class:dragging=move || desktop.dragging.get() on:click=on_click>
+            <PhoneBar />
             <main class="desktop-area">
                 <div class="desktop-surface" on:pointerdown=move |_| desktop.focused.set(None)>
                     <DesktopIcons />
-                    <Show when=move || desktop.ready.get()>
+                    <Show when=move || desktop.ready.get() && !desktop.phone.get()>
                         <Gadgets />
                     </Show>
                 </div>
@@ -656,7 +720,7 @@ fn DesktopIcons() -> impl IntoView {
         <nav class="desktop-icons" aria-label="Apps">
             {APPS
                 .into_iter()
-                .filter(|&a| a != AppId::Account)
+                .filter(|a| a.pinned())
                 .map(|app| {
                     let about = app.about();
                     view! {
@@ -691,6 +755,7 @@ fn AppPage(app: AppId) -> impl IntoView {
         AppId::Notes => view! { <NotesPage /> }.into_any(),
         AppId::News => view! { <NewsPage /> }.into_any(),
         AppId::Calculator => view! { <CalculatorPage /> }.into_any(),
+        AppId::Todo => view! { <TodoPage /> }.into_any(),
         AppId::Account => view! { <AccountPage /> }.into_any(),
     }
 }
@@ -725,13 +790,13 @@ fn WindowFrame(win: Win) -> impl IntoView {
     let about = app.about();
     let min = about.min;
     let active = move || desktop.focused.get() == Some(app);
-    let full = move || desktop.compact() || win.snap.get() == Snap::Full;
+    let full = move || win.snap.get() == Snap::Full;
     let title = move || win.title();
 
     let drag: StoredValue<Option<Drag>> = StoredValue::new(None);
 
     let press = move |ev: leptos::ev::PointerEvent, edge: Option<(i8, i8)>| {
-        if ev.button() != 0 || untrack(|| desktop.compact()) {
+        if ev.button() != 0 {
             return;
         }
         let on_button = ev
@@ -818,7 +883,7 @@ fn WindowFrame(win: Win) -> impl IntoView {
         <section
             class="window app-window"
             class:active=active
-            class:snapped=move || desktop.compact() || win.snap.get() != Snap::None
+            class:snapped=move || win.snap.get() != Snap::None
             class:minimized=move || win.minimized.get()
             id=win.dom_id()
             aria-label=title
@@ -872,6 +937,45 @@ fn WindowFrame(win: Win) -> impl IntoView {
                 })
                 .collect_view()}
         </section>
+    }
+}
+
+// ---------------- Phones ----------------
+
+/// The title bar and tabs phones have instead of a taskbar. The tabs are
+/// links, so tapping one shows the app's first page.
+#[component]
+fn PhoneBar() -> impl IntoView {
+    let desktop = expect_context::<Desktop>();
+    let current = move |app: AppId| (desktop.focused.get() == Some(app)).then_some("page");
+    view! {
+        <header class="phone-bar">
+            <div class="titlebar">
+                <span class="app-icon" aria-hidden="true"></span>
+                <span class="title">"Terrarium"</span>
+                <ThemePicker />
+            </div>
+            <nav class="phone-tabs" aria-label="Apps">
+                {APPS
+                    .into_iter()
+                    .filter(|&a| a != AppId::Account)
+                    .map(|app| {
+                        let about = app.about();
+                        view! {
+                            <a class="phone-tab" href=about.path aria-label=about.label aria-current=move || current(app)>
+                                <span class=format!("nav-icon {}", about.icon) aria-hidden="true"></span>
+                                <span class="phone-tab-label">{about.label}</span>
+                            </a>
+                        }
+                    })
+                    .collect_view()}
+                <a class="phone-account" href="/account" aria-label="Account and security" aria-current=move || current(AppId::Account)>
+                    <span class="account-avatar" aria-hidden="true">
+                        {move || desktop.username.with(|n| n.as_ref().and_then(|n| n.chars().next()).map(|c| c.to_uppercase().to_string()))}
+                    </span>
+                </a>
+            </nav>
+        </header>
     }
 }
 
@@ -938,8 +1042,8 @@ fn Taskbar() -> impl IntoView {
                                 class:active=move || win.visible() && desktop.focused.get() == Some(app)
                                 class:glows=glows
                                 class:working=working
-                                // Account isn't pinned; it shows while it's open.
-                                hidden=move || app == AppId::Account && !win.open.get()
+                                // The others show only while they're open.
+                                hidden=move || !app.pinned() && !win.open.get()
                                 title=label
                                 aria-label=label
                                 aria-pressed=move || (win.visible() && desktop.focused.get() == Some(app)).to_string()
@@ -999,7 +1103,7 @@ fn StartMenu(on_close: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoVie
             <div class="start-apps">
                 {APPS
                     .into_iter()
-                    .filter(|&a| a != AppId::Account)
+                    .filter(|a| a.pinned())
                     .map(|app| {
                         let about = app.about();
                         view! {
@@ -1083,6 +1187,7 @@ mod tests {
         assert_eq!(AppId::from_path("/notes/12"), Some(AppId::Notes));
         assert_eq!(AppId::from_path("/search?q=/notes"), Some(AppId::Search));
         assert_eq!(AppId::from_path("/news"), Some(AppId::News));
+        assert_eq!(AppId::from_path("/todo"), Some(AppId::Todo));
         assert_eq!(AppId::from_path("/newsletter"), None);
         assert_eq!(AppId::from_path("/"), None);
         assert_eq!(AppId::from_path("//example.com/notes"), None);

@@ -90,7 +90,7 @@
   --cap-1: rgba(255, 255, 255, 0.75); --cap-2: rgba(255, 255, 255, 0.42); --cap-3: rgba(190, 215, 238, 0.45); --cap-4: rgba(235, 246, 255, 0.6);
 
   /* Taskbar and Start menu glass */
-  --taskbar: 44px;
+  --taskbar: 48px;
   --task-1: rgba(150, 200, 238, 0.72); --task-2: rgba(72, 136, 194, 0.72); --task-3: rgba(38, 100, 162, 0.76); --task-4: rgba(52, 122, 182, 0.76);
   --task-line: rgba(8, 44, 86, 0.75); --task-edge: rgba(255, 255, 255, 0.42);
   --task-ink: #ffffff; --task-shadow: 0 1px 2px rgba(0, 30, 70, 0.85);
@@ -184,6 +184,7 @@ button:disabled { cursor: default; }
 }
 /* Drawn in public/icon-calc.svg: it needs more detail than gradients give. */
 .icon-calc { border-radius: 0; background: url("/icon-calc.svg") center / 21px 21px no-repeat; filter: drop-shadow(0 1px 1px rgba(0, 40, 80, 0.3)); }
+.icon-todo { border-radius: 0; background: url("/icon-todo.svg") center / 21px 21px no-repeat; filter: drop-shadow(0 1px 1px rgba(0, 40, 80, 0.3)); }
 .icon-notes {
   border-radius: 2px 2px 7px 2px;
   background:
@@ -1583,7 +1584,7 @@ kbd {
   .back-link { display: inline-flex; }
   .note-title, .note-body, .note-preview { padding-left: 14px; padding-right: 14px; }
   .news-layout { grid-template-columns: minmax(0, 1fr); }
-  .calendar-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; overflow-y: auto; }
+  .calendar-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; overflow-y: auto; }
   .month-grid { grid-template-rows: repeat(6, 52px); }
   .event-chip { font-size: 0; padding: 0; height: 5px; border-radius: 3px; }
   .more { display: none; }
@@ -1594,7 +1595,8 @@ kbd {
   .feed-columns { grid-template-columns: minmax(0, 1fr); }
   .toolbar-note { display: none; }
   .toolbar .aero-btn { white-space: nowrap; }
-  .month-title { margin-left: 0; font-size: 15px; }
+  .month-title { margin-left: 0; font-size: 15px; white-space: nowrap; }
+  .month-title ~ .aero-btn .btn-icon { display: none; }
   .history-list { max-height: none; }
   .search-wrap { padding: 14px 12px 24px; }
   .account-wrap { padding: 14px 12px 24px; }
@@ -2387,8 +2389,8 @@ html[data-theme="dorfic"] {
   position: relative;
   flex: none;
   align-self: center;
-  width: 42px; height: 42px;
-  margin: 0 10px 0 9px;
+  width: 39px; height: 39px;
+  margin: 0 10px 0 8px;
   display: grid; place-items: center;
   border-radius: 50%;
   color: #fff;
@@ -2400,14 +2402,14 @@ html[data-theme="dorfic"] {
 .start-orb::before {
   content: "";
   position: absolute;
-  left: 5px; right: 5px; top: 1px; height: 19px;
+  left: 5px; right: 5px; top: 1px; height: 17px;
   border-radius: 50%;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.08));
 }
-.start-orb svg { position: relative; width: 25px; height: 25px; filter: drop-shadow(0 1px 1.5px rgba(0, 60, 0, 0.75)); }
+.start-orb svg { position: relative; width: 23px; height: 23px; filter: drop-shadow(0 1px 1.5px rgba(0, 60, 0, 0.75)); }
 .start-orb:hover, .start-orb[aria-expanded="true"] { filter: brightness(1.12); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65), 0 0 16px color-mix(in srgb, var(--green-1), transparent 15%), inset 0 -4px 8px rgba(235, 255, 200, 0.85); }
 
-.task-buttons { flex: 1; min-width: 0; display: flex; gap: 3px; padding: 2px 0; overflow-x: auto; scrollbar-width: none; }
+.task-buttons { flex: 1; min-width: 0; display: flex; gap: 3px; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
 .task-btn {
   position: relative;
   flex: none;
@@ -2446,6 +2448,7 @@ html[data-theme="dorfic"] {
   align-items: center;
   justify-content: center;
   align-self: stretch;
+  margin: 4px 0;
   min-width: 78px;
   padding: 0 8px;
   font-size: 12px;
@@ -2659,6 +2662,18 @@ html[data-theme="dorfic"] {
 .todo-error { color: var(--danger-ink); }
 .todo-clear { align-self: flex-start; font-size: 12px; }
 
+/* As an app, the paper fills the window and everything is easier to tap. */
+.todo-pane .todo { flex: 1; min-height: 0; max-height: none; gap: 10px; padding: 14px 14px 16px; border: none; border-radius: 0; box-shadow: none; }
+.todo-pane .todo-head h2 { font-size: 20px; font-weight: 400; }
+.todo-pane .todo-count { font-size: 13px; }
+.todo-pane .todo-add input { padding: 8px 10px; font-size: 16px; }
+.todo-pane .todo-add button { width: 44px; font-size: 22px; }
+.todo-pane .todo-items li { padding: 0; font-size: 15.5px; }
+.todo-pane .todo-items label { gap: 11px; padding: 10px 0; }
+.todo-pane .todo-items input { width: 18px; height: 18px; margin: 2px 0 0 2px; }
+.todo-pane .todo-remove { align-self: stretch; width: 40px; font-size: 20px; opacity: 0.6; }
+.todo-pane :is(.todo-empty, .todo-error, .todo-clear) { font-size: 14px; }
+
 /* ---------- Pages outside the desktop (signing in) ---------- */
 
 .dialog-stage { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; grid-template-rows: minmax(0, 1fr); padding: 16px; }
@@ -2683,32 +2698,83 @@ html:not([data-pointer="system"]) :is(.edge-ne, .edge-sw) { cursor: url("/pointe
 .desktop.dragging .gadget { cursor: move; }
 html:not([data-pointer="system"]) .desktop.dragging .gadget { cursor: url("/pointer-move.png") 16 16, move; cursor: -webkit-image-set(url("/pointer-move.png") 1x, url("/pointer-move-2x.png") 2x) 16 16, move; }
 
-/* ---------- Small screens: windows fill the screen, gadgets stack ---------- */
+/* ---------- Phones: one app at a time, with tabs along the top ---------- */
 
-@media (max-width: 759.98px) {
-  .desktop-surface { overflow-y: auto; padding: 14px 12px 20px; }
-  .desktop-icons { position: static; flex-flow: row wrap; justify-content: center; margin-bottom: 18px; }
-  .gadgets { display: flex; flex-direction: column; align-items: center; gap: 16px; }
-  .gadget { position: relative; inset: auto !important; touch-action: auto; }
-  .gadget-calendar, .gadget-todo { width: min(300px, 100%); }
-  .gadget-close { right: 4px; top: 4px; opacity: 1; }
-  .gadget-clock .gadget-close { right: -14px; }
-  .todo-head { padding-right: 22px; }
-  .mini-head { padding-right: 20px; }
-  .todo-remove { opacity: 0.7; }
-  .caption-max { display: none; }
-  .caption-btn { height: 26px; width: 38px; }
-  .caption-min::before { left: 13px; top: 14px; }
-  .caption-close::before, .caption-close::after { left: 13px; top: 11.5px; }
-  .start-orb { margin: 0 6px; }
-  .task-btn { width: 40px; }
-  .task-buttons { gap: 1px; }
-  .tray { padding: 0 2px; gap: 0; }
-  .tray-clock { min-width: 0; padding: 0 5px; }
-  .tray-date, .show-desktop, .tray .theme-btn-label { display: none; }
-  .dialog-stage { padding: 8px; }
+.phone-bar { display: none; }
+
+/* Must match PHONE in src/desktop.rs. */
+@media (max-width: 759.98px), (max-height: 499.98px) and (pointer: coarse) {
+  .desktop-surface, .taskbar, .snap-preview, .start-menu { display: none; }
+  .desktop {
+    display: flex;
+    flex-direction: column;
+    padding: 0 4px 4px;
+    background: linear-gradient(180deg, var(--glass-strong) 0%, var(--glass) 120px);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+  }
+  .phone-bar { display: block; position: relative; z-index: 30; flex: none; }
+  .phone-bar .titlebar { margin: 0 -4px; border-radius: 0; }
+  .phone-tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 4px;
+    padding: 4px;
+    border-radius: 6px;
+    border: 1px solid var(--line-strong);
+    background: linear-gradient(180deg, var(--paper), var(--paper-tint));
+    box-shadow: inset 0 1px 0 var(--hilite);
+  }
+  .phone-tab {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 6px 4px;
+    color: var(--ink);
+    text-decoration: none;
+    border: 1px solid transparent;
+    border-radius: 3px;
+  }
+  .phone-tab[aria-current] {
+    border-color: var(--select-line);
+    background: linear-gradient(180deg, var(--select-top), var(--select-bot));
+    box-shadow: inset 0 0 0 1px var(--hilite-soft);
+  }
+  .phone-account { display: grid; place-items: center; padding: 0 5px; text-decoration: none; border-radius: 3px; }
+  .phone-account[aria-current] .account-avatar { box-shadow: 0 0 0 2px var(--aqua-2); }
+
+  .desktop-area { position: relative; inset: auto; flex: 1; min-height: 0; overflow: visible; }
+  /* The whole screen is the window, so an app is only its page. */
+  .desktop .app-window {
+    inset: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    animation: none;
+    transition: none;
+  }
+  .desktop .app-window:not(.active) { visibility: hidden; }
+  .app-window > .titlebar, .app-window > .edge { display: none; }
+  .desktop .app-window > .window-content > .pane { border-width: 1px; border-radius: 6px; }
+
+  .dialog-stage { padding: 0; place-items: stretch; }
+  .dialog-window { width: 100%; padding: 0 4px 4px; border: none; border-radius: 0; }
+  .dialog-window .titlebar { margin: 0 -4px; border-radius: 0; }
+  .dialog-window .pane { flex: 1; }
 }
-@media (max-width: 420px) { .task-btn { width: 34px; } .task-btn .nav-icon { transform: scale(1.15); } }
+/* The tabs don't fit with labels on a phone: show just the icons. */
+@media (max-width: 759.98px) { .phone-tab-label { display: none; } }
+/* Touch screens have no pointer to choose. */
+@media (hover: none) and (pointer: coarse) { .theme-pointer { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .app-window, .start-menu, .gadgets, .clouds, .task-btn.glows, .task-btn.working::after { animation: none; }

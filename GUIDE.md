@@ -24,7 +24,8 @@ to and web searches, which go to search engines through your own
   the screen to fill that half, or on the top edge to maximize; double-clicking
   the title bar maximizes too. The taskbar and Start menu open apps, and the
   thin button at the far right shows the desktop. The layout is remembered in
-  each browser.
+  each browser. Phones show one app at a time instead, with tabs along
+  the top, including one for the to-do list.
 - **Gadgets.** A clock, a small calendar and a to-do list sit on the desktop.
   Drag them where you like; turn them on or off in the Start menu.
 - **Chat** streams replies from a local model as they're written, renders

@@ -10,6 +10,18 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Changed
+
+- Phones are back to one app at a time, with tabs along the top, instead of
+  the desktop and taskbar from 0.6.0. The back button returns to the app you
+  were in. The to-do list has its own tab there; the other gadgets are only
+  on larger screens.
+
+### Fixed
+
+- Buttons in the taskbar no longer touch the bottom edge of the screen.
+- On phones, the calendar no longer has an empty block under the month.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
