@@ -1,13 +1,13 @@
 //! The Chat module: talks to the local model, with streaming replies,
 //! file attachments, and the calculator tool.
 
+use crate::desktop::{Changes, Desktop};
 use crate::{emoji, markdown};
 use futures::StreamExt;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::server_fn::codec::{ByteStream, Json, Streaming};
 use leptos::task::spawn_local;
-use leptos_meta::Title;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use wasm_bindgen::JsCast;
@@ -140,8 +140,8 @@ pub async fn send_message(
 }
 
 // ======================================================================
-// UI state (lives at app level so a reply keeps streaming while you're
-// on another tab)
+// UI state (lives at app level so a reply keeps streaming while the
+// chat window is closed)
 // ======================================================================
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -182,12 +182,16 @@ pub struct Chat {
     can_think: RwSignal<bool>,
     /// The Think toggle.
     think: RwSignal<bool>,
+    /// A reply finished and the chat hasn't been looked at since.
+    pub unseen: RwSignal<bool>,
+    /// Tells other windows when the assistant changed something they show.
+    changes: Changes,
     textarea: NodeRef<html::Textarea>,
-    scroller: NodeRef<html::Main>,
+    scroller: NodeRef<html::Div>,
 }
 
 impl Chat {
-    pub fn new() -> Self {
+    pub fn new(changes: Changes) -> Self {
         Self {
             messages: RwSignal::new(Vec::new()),
             next_id: StoredValue::new(0),
@@ -196,9 +200,16 @@ impl Chat {
             pending: RwSignal::new(false),
             can_think: RwSignal::new(false),
             think: RwSignal::new(false),
+            unseen: RwSignal::new(false),
+            changes,
             textarea: NodeRef::new(),
             scroller: NodeRef::new(),
         }
+    }
+
+    /// A reply is being written.
+    pub fn working(&self) -> bool {
+        self.pending.get()
     }
 
     fn push(&self, kind: Kind, content: String, attachment: Option<String>) -> UiMessage {
@@ -270,7 +281,7 @@ impl Chat {
         let attachment = attached.map(|f| Attachment { name: f.name, content: f.content });
         let think = chat.can_think.get_untracked() && chat.think.get_untracked();
         spawn_local(async move {
-            let result = stream_reply(text, attachment, think, &reply, || scroll_to_bottom(chat.scroller, false)).await;
+            let result = stream_reply(text, attachment, think, &reply, chat.changes, || scroll_to_bottom(chat.scroller, false)).await;
             reply.streaming.set(false);
             reply.status.set(None);
             if let Err(error) = result {
@@ -284,7 +295,8 @@ impl Chat {
                 scroll_to_bottom(chat.scroller, false);
             }
             chat.pending.set(false);
-            focus(chat.textarea);
+            chat.unseen.set(true);
+            focus_if_free(chat.textarea);
         });
     }
 
@@ -313,18 +325,13 @@ impl Chat {
     }
 }
 
-impl Default for Chat {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Reads the reply stream into `reply` as events arrive.
 async fn stream_reply(
     message: String,
     attachment: Option<Attachment>,
     think: bool,
     reply: &UiMessage,
+    changes: Changes,
     on_progress: impl Fn(),
 ) -> Result<(), String> {
     let mut stream = send_message(message, attachment, think).await.map_err(error_text)?.into_inner();
@@ -348,6 +355,15 @@ async fn stream_reply(
                 }
                 Ok(StreamEvent::Tool { tool }) => {
                     reply.status.set(None);
+                    let changed = match tool.tool {
+                        ToolKind::CreateNote => Some(changes.notes),
+                        ToolKind::AddEvent => Some(changes.events),
+                        ToolKind::Calculate => Some(changes.calculations),
+                        _ => None,
+                    };
+                    if let Some(version) = changed.filter(|_| tool.ok) {
+                        version.update(|n| *n += 1);
+                    }
                     reply.tools.update(|t| t.push(tool));
                     on_progress();
                 }
@@ -378,10 +394,10 @@ pub fn error_text(e: ServerFnError) -> String {
 #[component]
 pub fn ChatPage() -> impl IntoView {
     let chat = expect_context::<Chat>();
-    let info = Resource::new(|| (), |_| get_chat());
+    // Loaded again when the model is changed in the Account window.
+    let info = Resource::new(move || chat.changes.model.get(), |_| get_chat());
 
     view! {
-        <Title text="Chat · Terrarium" />
         <section class="pane">
             <div class="toolbar">
                 <button class="aero-btn" disabled=move || chat.pending.get() on:click=move |_| chat.new_chat()>
@@ -389,7 +405,7 @@ pub fn ChatPage() -> impl IntoView {
                     "New chat"
                 </button>
                 <span class="spacer"></span>
-                <Suspense fallback=|| ()>
+                <Transition fallback=|| ()>
                     {move || Suspend::new(async move {
                         info.await.ok().map(|i| {
                             let title = i.provider.as_ref().map_or("Model".to_string(), |p| format!("Cloud model, run by {p}"));
@@ -402,27 +418,27 @@ pub fn ChatPage() -> impl IntoView {
                             }
                         })
                     })}
-                </Suspense>
+                </Transition>
             </div>
 
-            <main class="scroller" node_ref=chat.scroller>
+            <div class="scroller" node_ref=chat.scroller>
                 <div class="thread" on:click=on_thread_click>
-                    <Suspense fallback=|| ()>
+                    <Transition fallback=|| ()>
                         {move || Suspend::new(async move {
-                            // Seed from the server once. On the first load this
-                            // happens during server rendering, so history arrives
-                            // as HTML rather than after a second request.
+                            // Seed from the server once; after that this window's
+                            // own messages are the newest.
                             if let Ok(i) = info.await {
                                 chat.can_think.set(i.can_think);
                                 if chat.messages.with_untracked(Vec::is_empty) {
                                     chat.load(i.messages);
                                 }
                             }
+                            scroll_to_bottom(chat.scroller, true);
                             view! { <Thread /> }
                         })}
-                    </Suspense>
+                    </Transition>
                 </div>
-            </main>
+            </div>
 
             <Composer />
         </section>
@@ -582,7 +598,7 @@ fn ToolChip(tool: ToolUse) -> impl IntoView {
             if ok { "=" } else { "→" },
             "/calculator",
             if ok {
-                "Calculated exactly with the calculator tool. Open the Calculator tab to see the history."
+                "Calculated exactly with the calculator tool. Open the Calculator to see the history."
             } else {
                 "The model sent the calculator an expression it couldn't evaluate."
             },
@@ -601,7 +617,7 @@ fn ToolChip(tool: ToolUse) -> impl IntoView {
             "/search",
             if ok { "The model searched the web. Click to see the results." } else { "The model tried to search the web, but search isn't available." },
         ),
-        ToolKind::Unknown => ("Unknown tool", "tool-icon", "→", "/", "The model tried to use a tool that doesn't exist."),
+        ToolKind::Unknown => ("Unknown tool", "tool-icon", "→", "/chat", "The model tried to use a tool that doesn't exist."),
     };
     let href = tool.link.clone().unwrap_or_else(|| default_link.to_string());
     let is_calc = tool.tool == ToolKind::Calculate;
@@ -634,11 +650,12 @@ fn text_with_emoji(s: &str) -> impl IntoView + use<> {
 #[component]
 fn Composer() -> impl IntoView {
     let chat = expect_context::<Chat>();
+    let desktop = expect_context::<Desktop>();
     let file_input: NodeRef<html::Input> = NodeRef::new();
     let dragging = RwSignal::new(false);
 
     // Drag & drop anywhere on the page while the chat is open. The listeners
-    // are removed when you switch to another tab. (No-ops on the server.)
+    // are removed when its window closes. (No-ops on the server.)
     let depth = StoredValue::new(0i32);
     let handles = vec![
         window_event_listener(leptos::ev::dragenter, move |e| {
@@ -663,6 +680,7 @@ fn Composer() -> impl IntoView {
             }
             if let Some(f) = e.data_transfer().and_then(|dt| dt.files()).and_then(|l| l.get(0)) {
                 chat.attach(f);
+                desktop.open("/chat"); // it may be behind another window
             }
         }),
     ];
@@ -859,9 +877,22 @@ fn focus(textarea: NodeRef<html::Textarea>) {
     }
 }
 
+/// Puts the cursor back in the message box after a reply, unless the person
+/// has moved on to another window.
+fn focus_if_free(textarea: NodeRef<html::Textarea>) {
+    let Some(el) = textarea.get_untracked() else { return };
+    let elsewhere = document().active_element().is_some_and(|active| {
+        let here = el.closest(".window").ok().flatten().is_some_and(|w| w.contains(Some(&active)));
+        !here && active.tag_name() != "BODY"
+    });
+    if !elsewhere {
+        let _ = el.focus();
+    }
+}
+
 /// Keeps the newest message in view. Without `force`, only scrolls if the
 /// reader is already near the bottom, so scrolling up to read isn't hijacked.
-fn scroll_to_bottom(scroller: NodeRef<html::Main>, force: bool) {
+fn scroll_to_bottom(scroller: NodeRef<html::Div>, force: bool) {
     let Some(el) = scroller.get_untracked() else { return };
     let near_bottom = el.scroll_height() - el.scroll_top() - el.client_height() < 150;
     if force || near_bottom {

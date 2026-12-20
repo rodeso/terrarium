@@ -49,6 +49,7 @@ skies and green leaves. And everything runs on your own machine.
 
 | | |
 |---|---|
+| **Desktop** | Apps open in windows you can move, resize and snap, with a taskbar, a Start menu and a clock, calendar and to-do list on the desktop. |
 | **Chat** | Streams replies from a local [Ollama](https://ollama.com) model, or from a cloud model (OpenAI-compatible or Anthropic) with your own API key, with Markdown, code blocks, file attachments and an optional Think mode. |
 | **Tools** | The assistant can calculate, search and write notes, read the news, check and add calendar events, and search the web. Every step shows in the reply, with a link to what it used. |
 | **Search** | Web search through your own [SearXNG](https://docs.searxng.org), with no account and no tracking cookies. |
@@ -64,8 +65,8 @@ skies and green leaves. And everything runs on your own machine.
   and nothing goes to an AI company. If you choose a cloud model instead, you
   decide which tools it may use, so your notes, calendar and news stay home
   unless you allow them.
-- **Encrypted at rest.** Notes, events, chats and calculations are encrypted
-  with XChaCha20-Poly1305, using a key only your password or recovery key
+- **Encrypted at rest.** Notes, events, to-dos, chats and calculations are
+  encrypted with XChaCha20-Poly1305, using a key only your password or recovery key
   unlocks.
 - **Your password stays yours.** Sign-in uses
   [OPAQUE](https://www.rfc-editor.org/rfc/rfc9807), so the server never sees
@@ -110,6 +111,7 @@ Running without Docker, settings, backups and development are all in the
 
 - [x] Chat with tools, notes, calendar, news, calculator and web search
 - [x] Accounts with OPAQUE sign-in and encrypted storage
+- [x] A desktop with windows and gadgets
 - [ ] Messages and group chats, encrypted end to end. The assistant reads a
       conversation only if everyone in it agrees
 - [ ] Safe access from other devices on your network

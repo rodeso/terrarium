@@ -3,12 +3,11 @@
 
 use crate::calculator::format_time;
 use crate::chat::error_text;
+use crate::desktop::{Changes, Win};
 use crate::markdown;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos_meta::Title;
-use leptos_router::hooks::{use_navigate, use_params_map};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -159,7 +158,7 @@ struct NotesCtx {
 impl NotesCtx {
     /// Applies a local change to one summary and keeps the list ordered
     /// (pinned first, then most recently edited).
-    /// Does nothing if the Notes tab has been closed meanwhile.
+    /// Does nothing if the Notes window has been closed meanwhile.
     fn update(&self, id: i64, f: impl FnOnce(&mut NoteSummary)) {
         self.notes.try_update(|list| {
             if let Some(n) = list.iter_mut().find(|n| n.id == id) {
@@ -172,12 +171,14 @@ impl NotesCtx {
 
 #[component]
 pub fn NotesPage() -> impl IntoView {
-    let params = use_params_map();
-    let selected = Memo::new(move |_| params.with(|p| p.get("id").and_then(|s| s.parse::<i64>().ok())));
+    let win = expect_context::<Win>();
+    let changes = expect_context::<Changes>();
+    let selected = Memo::new(move |_| win.item().and_then(|s| s.parse::<i64>().ok()));
 
     let query = RwSignal::new(String::new());
     let search = RwSignal::new(String::new()); // `query`, after a pause in typing
-    let list = Resource::new(move || search.get(), list_notes);
+    // Loaded again when the assistant writes a note while this is open.
+    let list = Resource::new(move || (search.get(), changes.notes.get()), |(query, _)| list_notes(query));
 
     let ctx = NotesCtx { notes: RwSignal::new(Vec::new()), mounted: RwSignal::new(false) };
     provide_context(ctx);
@@ -198,20 +199,19 @@ pub fn NotesPage() -> impl IntoView {
         );
     };
 
-    let navigate = use_navigate();
     let creating = RwSignal::new(false);
     let new_note = move |_| {
         if creating.get_untracked() {
             return;
         }
         creating.set(true);
-        let navigate = navigate.clone();
         spawn_local(async move {
             match create_note().await {
                 Ok(note) => {
-                    query.set(String::new());
-                    search.set(String::new());
-                    ctx.notes.update(|l| {
+                    // Nothing to do if the window was closed meanwhile.
+                    query.try_set(String::new());
+                    search.try_set(String::new());
+                    ctx.notes.try_update(|l| {
                         let at = l.iter().position(|n| !n.pinned).unwrap_or(l.len());
                         l.insert(at, NoteSummary {
                             id: note.id,
@@ -221,21 +221,20 @@ pub fn NotesPage() -> impl IntoView {
                             updated_ms: note.updated_ms,
                         });
                     });
-                    navigate(&format!("/notes/{}", note.id), Default::default());
+                    win.go(&format!("/notes/{}", note.id));
                 }
                 Err(e) => {
                     let _ = window().alert_with_message(&format!("Couldn't create a note: {}", error_text(e)));
                 }
             }
-            creating.set(false);
+            creating.try_set(false);
         });
     };
 
     view! {
-        <Title text="Notes · Terrarium" />
         <section class="pane notes-pane">
             <div class="toolbar">
-                <button class="aero-btn" disabled=move || creating.get() on:click=new_note.clone()>
+                <button class="aero-btn" disabled=move || creating.get() on:click=new_note>
                     <span class="btn-icon icon-new" aria-hidden="true"></span>
                     "New note"
                 </button>
@@ -255,7 +254,7 @@ pub fn NotesPage() -> impl IntoView {
                             on:input=on_search
                         />
                     </div>
-                    <Suspense fallback=|| view! { <p class="notes-empty">"Loading…"</p> }>
+                    <Transition fallback=|| view! { <p class="notes-empty">"Loading…"</p> }>
                         {move || Suspend::new(async move {
                             match list.await {
                                 Ok(items) => ctx.notes.set(items),
@@ -285,7 +284,7 @@ pub fn NotesPage() -> impl IntoView {
                             }
                             .into_any()
                         })}
-                    </Suspense>
+                    </Transition>
                 </aside>
 
                 // ---------------- Editor ----------------
@@ -297,7 +296,7 @@ pub fn NotesPage() -> impl IntoView {
                                 <div class="notes-hero" aria-hidden="true"></div>
                                 <h2>"Your notes"</h2>
                                 <p>"Pick a note on the left, or create a new one."</p>
-                                <button class="aero-btn" on:click=new_note.clone()>"New note"</button>
+                                <button class="aero-btn" on:click=new_note>"New note"</button>
                             </div>
                         }
                         .into_any(),
@@ -368,7 +367,7 @@ fn NoteEditor(id: i64) -> impl IntoView {
 #[component]
 fn Editor(note: Note) -> impl IntoView {
     let ctx = expect_context::<NotesCtx>();
-    let navigate = use_navigate();
+    let win = expect_context::<Win>();
     let id = note.id;
 
     // Arc signals: they must outlive this component for the final save.
@@ -378,6 +377,13 @@ fn Editor(note: Note) -> impl IntoView {
     let status = RwSignal::new(SaveStatus::Saved);
     let preview = RwSignal::new(false);
     let title_ref: NodeRef<html::Input> = NodeRef::new();
+
+    // The window is called after the note while it's open.
+    {
+        let title = title.clone();
+        Effect::new(move |_| win.caption.set(Some(title.get())));
+        on_cleanup(move || win.caption.set(None));
+    }
 
     // `edits` counts changes; `saved` is the count the server has. A new save
     // only starts when none is in flight, so an older save can never land
@@ -449,7 +455,7 @@ fn Editor(note: Note) -> impl IntoView {
         }
     };
 
-    // Save anything pending when switching notes or leaving the tab.
+    // Save anything pending when switching notes or closing the window.
     {
         let save = save.clone();
         on_cleanup(move || save());
@@ -495,12 +501,11 @@ fn Editor(note: Note) -> impl IntoView {
                 return;
             }
             saved.set_value(edits.get_value()); // nothing left to save
-            let navigate = navigate.clone();
             spawn_local(async move {
                 match delete_note(id).await {
                     Ok(()) => {
                         ctx.notes.try_update(|l| l.retain(|n| n.id != id));
-                        navigate("/notes", Default::default());
+                        win.go("/notes");
                     }
                     Err(e) => {
                         status.try_set(SaveStatus::Failed(error_text(e)));

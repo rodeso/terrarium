@@ -1236,7 +1236,7 @@ async fn tool_news_headlines(state: &AppState, owner: &Owner, args: &Value) -> (
     };
     if feeds.is_empty() {
         return (
-            "The user doesn't follow any news feeds yet. Tell them they can add some in the Newsstand tab.".into(),
+            "The user doesn't follow any news feeds yet. Tell them they can add some in the Newsstand app.".into(),
             tool_use(ToolKind::NewsHeadlines, shown_input, "no feeds", true, None),
         );
     }

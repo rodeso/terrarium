@@ -395,15 +395,17 @@ fn go(path: &str) {
 #[component]
 fn AuthCard(title: &'static str, children: Children) -> impl IntoView {
     view! {
-        <section class="pane auth-pane">
-            <div class="auth-scroll">
-                <div class="auth-card">
-                    <span class="auth-logo" aria-hidden="true"></span>
-                    <h1>{title}</h1>
-                    {children()}
+        <crate::desktop::DialogWindow>
+            <section class="pane auth-pane">
+                <div class="auth-scroll">
+                    <div class="auth-card">
+                        <span class="auth-logo" aria-hidden="true"></span>
+                        <h1>{title}</h1>
+                        {children()}
+                    </div>
                 </div>
-            </div>
-        </section>
+            </section>
+        </crate::desktop::DialogWindow>
     }
 }
 
@@ -793,7 +795,6 @@ pub fn AccountPage() -> impl IntoView {
     let messages = Messages { error: RwSignal::new(None), notice: RwSignal::new(None), invite: RwSignal::new(None) };
 
     view! {
-        <Title text="Account · Terrarium" />
         <section class="pane">
             <div class="toolbar">
                 <span class="toolbar-title">"Account"</span>

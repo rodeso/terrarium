@@ -217,6 +217,7 @@ fn ModelForm(view: ModelSettingsView) -> impl IntoView {
     let error = RwSignal::new(None::<String>);
     let notice = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
+    let changes = expect_context::<crate::desktop::Changes>();
 
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -237,6 +238,7 @@ fn ModelForm(view: ModelSettingsView) -> impl IntoView {
             busy.set(false);
             match result {
                 Ok(()) => {
+                    changes.model.update(|n| *n += 1);
                     if !new_key.is_empty() {
                         let tail: String = new_key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
                         key_hint.set(Some(format!("…{tail}")));

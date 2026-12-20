@@ -3,10 +3,10 @@
 
 use crate::calc;
 use crate::chat::error_text;
+use crate::desktop::Changes;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos_meta::Title;
 use serde::{Deserialize, Serialize};
 
 // ======================================================================
@@ -123,9 +123,11 @@ enum Key {
 
 #[component]
 pub fn CalculatorPage() -> impl IntoView {
-    let history = Resource::new(|| (), |_| get_calculations());
+    // Loaded again when the assistant calculates something while this is open.
+    let version = expect_context::<Changes>().calculations;
+    let history = Resource::new(move || version.get(), |_| get_calculations());
     let entries: RwSignal<Vec<Calculation>> = RwSignal::new(Vec::new());
-    let loaded = StoredValue::new(false);
+    let loaded: StoredValue<Option<u32>> = StoredValue::new(None);
 
     let expr = RwSignal::new(String::new());
     // The last evaluated expression, shown above the input ("13*50/60 =").
@@ -254,7 +256,6 @@ pub fn CalculatorPage() -> impl IntoView {
     };
 
     view! {
-        <Title text="Calculator · Terrarium" />
         <section class="pane calc-pane">
             <div class="toolbar">
                 <span class="toolbar-title">"Calculator"</span>
@@ -274,6 +275,7 @@ pub fn CalculatorPage() -> impl IntoView {
                                 class="display-input"
                                 type="text"
                                 inputmode="decimal"
+                                autofocus
                                 spellcheck="false"
                                 autocomplete="off"
                                 aria-label="Expression"
@@ -359,11 +361,12 @@ pub fn CalculatorPage() -> impl IntoView {
                             </button>
                         </div>
 
-                        <Suspense fallback=|| view! { <p class="history-empty">"Loading…"</p> }>
+                        <Transition fallback=|| view! { <p class="history-empty">"Loading…"</p> }>
                             {move || Suspend::new(async move {
                                 if let Ok(list) = history.await {
-                                    if !loaded.get_value() {
-                                        loaded.set_value(true);
+                                    let current = version.get_untracked();
+                                    if loaded.get_value() != Some(current) {
+                                        loaded.set_value(Some(current));
                                         entries.set(list);
                                     }
                                 }
@@ -394,7 +397,7 @@ pub fn CalculatorPage() -> impl IntoView {
                                     </Show>
                                 }
                             })}
-                        </Suspense>
+                        </Transition>
                     </div>
                 </div>
             </div>

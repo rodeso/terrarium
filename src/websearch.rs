@@ -1,5 +1,5 @@
 //! Server-only: web search through a SearXNG instance (see compose.yaml),
-//! used by the Search tab and the model's `web_search` tool.
+//! used by the Search app and the model's `web_search` tool.
 
 use crate::search::{SearchAnswer, SearchResponse, SearchResult};
 use ammonia::Url;

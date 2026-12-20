@@ -3,10 +3,9 @@
 
 use crate::calculator::format_time;
 use crate::chat::error_text;
+use crate::desktop::Win;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos_meta::Title;
-use leptos_router::hooks::use_params_map;
 use serde::{Deserialize, Serialize};
 
 /// Feeds older than this are refreshed when the Newsstand opens.
@@ -183,8 +182,8 @@ impl NewsCtx {
 
 #[component]
 pub fn NewsPage() -> impl IntoView {
-    let params = use_params_map();
-    let selected = Memo::new(move |_| params.with(|p| p.get("id").and_then(|s| s.parse::<i64>().ok())));
+    let win = expect_context::<Win>();
+    let selected = Memo::new(move |_| win.item().and_then(|s| s.parse::<i64>().ok()));
 
     let feed_filter: RwSignal<Option<i64>> = RwSignal::new(None);
     let unread_only = RwSignal::new(false);
@@ -252,7 +251,6 @@ pub fn NewsPage() -> impl IntoView {
     let total_unread = move || ctx.feeds.with(|f| f.iter().map(|x| x.unread).sum::<i64>());
 
     view! {
-        <Title text="Newsstand · Terrarium" />
         <section class="pane news-pane">
             <div class="toolbar news-toolbar">
                 <button class="aero-btn" disabled=move || refreshing.get() on:click=move |_| refresh()>
@@ -419,6 +417,10 @@ fn Reader(article: Article) -> impl IntoView {
     let ctx = expect_context::<NewsCtx>();
     let id = article.id;
     let at = article.published_ms;
+    // The window is called after the article while it's open.
+    let win = expect_context::<Win>();
+    win.caption.set(Some(article.title.clone()));
+    on_cleanup(move || win.caption.set(None));
     let is_read = RwSignal::new(true);
     let toggle_read = move |_| {
         let next = !is_read.get_untracked();

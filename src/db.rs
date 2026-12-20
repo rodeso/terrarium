@@ -4,16 +4,17 @@
 //! The file lives at `data/terrarium.db` (override with TERRARIUM_DB) and is
 //! created, with its tables, on first run.
 //!
-//! Every row belongs to a user. Notes, calendar events, chat history and
-//! calculations are stored sealed with that user's data key (see
+//! Every row belongs to a user. Notes, calendar events, to-dos, chat history
+//! and calculations are stored sealed with that user's data key (see
 //! `vault.rs`); only what's needed for ordering and date ranges (pin state,
-//! times, event dates) stays readable. News feeds and articles are copies of
+//! whether a to-do is done, times, event dates) stays readable. News feeds and articles are copies of
 //! public web pages and are stored as they are.
 
 use crate::calculator::Calculation;
 use crate::calendar::{Event, EventInput};
 use crate::news::{Article, ArticleSummary, FeedInfo};
 use crate::notes::{Note, NoteSummary, snippet};
+use crate::todos::Todo;
 use crate::vault::{Key, VaultError};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -159,6 +160,15 @@ const MIGRATIONS: &[&str] = &[
     // Each person's choice of model: the server's, or their own cloud API
     // key (sealed with their data key, like their notes).
     "ALTER TABLE users ADD COLUMN model_settings BLOB;",
+    // The to-do list on the desktop.
+    "CREATE TABLE todos (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        done       INTEGER NOT NULL DEFAULT 0,
+        created_ms INTEGER NOT NULL,
+        sealed     BLOB    NOT NULL
+    );
+    CREATE INDEX todos_by_user ON todos (user_id, done, id);",
 ];
 
 /// Oldest articles beyond this many per feed are dropped after a refresh.
@@ -471,7 +481,8 @@ impl Db {
     }
 
     /// Deletes an account that isn't an admin, and with it everything it
-    /// owns (notes, events, chat, calculations, feeds, devices, invites).
+    /// owns (notes, events, to-dos, chat, calculations, feeds, devices,
+    /// invites).
     /// Returns whether it existed.
     pub async fn remove_member(&self, id: i64) -> Result<bool, String> {
         self.run(move |c| c.execute("DELETE FROM users WHERE id = ?1 AND admin = 0", params![id]).map(|n| n > 0)).await
@@ -740,6 +751,50 @@ impl Db {
 
     pub async fn delete_note(&self, owner: Owner, id: i64) -> Result<(), String> {
         self.run(move |c| c.execute("DELETE FROM notes WHERE id = ?1 AND user_id = ?2", params![id, owner.id]).map(|_| ())).await
+    }
+}
+
+// ---------------- To-dos ----------------
+
+impl Db {
+    /// Open to-dos first, then done ones; each in the order they were added.
+    pub async fn todos(&self, owner: Owner) -> Result<Vec<Todo>, String> {
+        self.run(move |c| {
+            let mut stmt = c.prepare("SELECT id, done, sealed FROM todos WHERE user_id = ?1 ORDER BY done, id")?;
+            let rows = stmt.query_map(params![owner.id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? != 0, r.get::<_, Vec<u8>>(2)?)))?;
+            rows.map(|row| {
+                let (id, done, sealed) = row?;
+                Ok(Todo { id, text: owner.open("todos", &sealed)?, done })
+            })
+            .collect()
+        })
+        .await
+    }
+
+    pub async fn add_todo(&self, owner: Owner, text: String) -> Result<Todo, String> {
+        self.run(move |c| {
+            c.execute(
+                "INSERT INTO todos (user_id, created_ms, sealed) VALUES (?1, ?2, ?3)",
+                params![owner.id, now_ms(), owner.seal("todos", &text)],
+            )?;
+            Ok(Todo { id: c.last_insert_rowid(), text, done: false })
+        })
+        .await
+    }
+
+    pub async fn set_todo_done(&self, owner: Owner, id: i64, done: bool) -> Result<(), String> {
+        self.run(move |c| {
+            c.execute("UPDATE todos SET done = ?3 WHERE id = ?1 AND user_id = ?2", params![id, owner.id, done as i64]).map(|_| ())
+        })
+        .await
+    }
+
+    pub async fn delete_todo(&self, owner: Owner, id: i64) -> Result<(), String> {
+        self.run(move |c| c.execute("DELETE FROM todos WHERE id = ?1 AND user_id = ?2", params![id, owner.id]).map(|_| ())).await
+    }
+
+    pub async fn clear_done_todos(&self, owner: Owner) -> Result<(), String> {
+        self.run(move |c| c.execute("DELETE FROM todos WHERE user_id = ?1 AND done = 1", params![owner.id]).map(|_| ())).await
     }
 }
 
@@ -1215,6 +1270,7 @@ mod tests {
             // Removing Bob takes his data; the admin can't be removed.
             let owner = Owner { id: bob, key: Key::random() };
             db.create_note(owner.clone()).await.unwrap();
+            db.add_todo(owner.clone(), "water the fern".into()).await.unwrap();
             db.append_chat(owner.clone(), vec!["hi".to_string()]).await.unwrap();
             db.upsert_feed(bob, "https://example.com/feed".into(), "Example".into(), None).await.unwrap();
             assert!(!db.remove_member(admin).await.unwrap());
@@ -1222,7 +1278,8 @@ mod tests {
             let left = db
                 .run(move |c| {
                     c.query_row(
-                        "SELECT (SELECT count(*) FROM notes) + (SELECT count(*) FROM chat_messages) + (SELECT count(*) FROM feeds)",
+                        "SELECT (SELECT count(*) FROM notes) + (SELECT count(*) FROM chat_messages) + (SELECT count(*) FROM feeds)
+                            + (SELECT count(*) FROM todos)",
                         [],
                         |r| r.get::<_, i64>(0),
                     )
@@ -1255,6 +1312,20 @@ mod tests {
             db.append_chat(a.clone(), vec!["hi".to_string()]).await.unwrap();
             assert!(db.chat_history::<String>(b.clone()).await.unwrap().is_empty());
             assert_eq!(db.chat_history::<String>(a.clone()).await.unwrap(), ["hi"]);
+
+            // To-dos: b can't see, tick or delete a's; done ones sort last.
+            let first = db.add_todo(a.clone(), "water the fern".into()).await.unwrap();
+            let second = db.add_todo(a.clone(), "buy soil".into()).await.unwrap();
+            db.set_todo_done(b.clone(), first.id, true).await.unwrap();
+            db.delete_todo(b.clone(), second.id).await.unwrap();
+            assert!(db.todos(b.clone()).await.unwrap().is_empty());
+            assert_eq!(db.todos(a.clone()).await.unwrap(), [first.clone(), second.clone()]);
+            db.set_todo_done(a.clone(), first.id, true).await.unwrap();
+            assert_eq!(db.todos(a.clone()).await.unwrap(), [second.clone(), Todo { done: true, ..first }]);
+            db.clear_done_todos(b.clone()).await.unwrap();
+            assert_eq!(db.todos(a.clone()).await.unwrap().len(), 2);
+            db.clear_done_todos(a.clone()).await.unwrap();
+            assert_eq!(db.todos(a.clone()).await.unwrap(), [second]);
         });
     }
 }

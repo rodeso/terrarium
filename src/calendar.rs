@@ -3,11 +3,10 @@
 
 use crate::chat::error_text;
 use crate::dates::{Date, WEEKDAYS, parse_time};
+use crate::desktop::{Changes, Desktop, Win};
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use leptos::task::spawn_local;
-use leptos_meta::Title;
-use leptos_router::hooks::use_params_map;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -167,11 +166,14 @@ enum Panel {
 
 #[component]
 pub fn CalendarPage() -> impl IntoView {
-    let params = use_params_map();
-    let selected = Memo::new(move |_| params.with(|p| p.get("date").and_then(|d| Date::parse(&d))).unwrap_or_else(today));
-    let today = today();
+    let win = expect_context::<Win>();
+    let desktop = expect_context::<Desktop>();
+    // Follows the clock, so a window left open overnight moves on too.
+    let today = Memo::new(move |_| desktop.today.get().unwrap_or_else(today));
+    let selected = Memo::new(move |_| win.item().and_then(|d| Date::parse(&d)).unwrap_or_else(|| today.get()));
 
-    let reload = RwSignal::new(0u32);
+    // Also changed by the assistant, and watched by the desktop's calendar.
+    let reload = expect_context::<Changes>().events;
     // Events for the whole visible grid (6 weeks), refetched when the month changes.
     let range = Memo::new(move |_| {
         let grid = selected.get().month_grid();
@@ -194,11 +196,10 @@ pub fn CalendarPage() -> impl IntoView {
     };
 
     view! {
-        <Title text="Calendar · Terrarium" />
         <section class="pane calendar-pane">
             <div class="toolbar">
                 <a class="aero-btn small" href=move || format!("/calendar/{}", selected.get().add_months(-1)) title="Previous month" aria-label="Previous month">"‹"</a>
-                <a class="aero-btn small" href=format!("/calendar/{today}")>"Today"</a>
+                <a class="aero-btn small" href=move || format!("/calendar/{}", today.get())>"Today"</a>
                 <a class="aero-btn small" href=move || format!("/calendar/{}", selected.get().add_months(1)) title="Next month" aria-label="Next month">"›"</a>
                 <h2 class="month-title">{move || selected.get().month_title()}</h2>
                 <span class="spacer"></span>
@@ -213,7 +214,7 @@ pub fn CalendarPage() -> impl IntoView {
                     <div class="weekday-row" aria-hidden="true">
                         {WEEKDAYS.iter().map(|w| view! { <div>{&w[..3]}</div> }).collect_view()}
                     </div>
-                    <Suspense fallback=|| ()>
+                    <Transition fallback=|| ()>
                         {move || Suspend::new(async move {
                             let list = match events.await {
                                 Ok(l) => l,
@@ -235,7 +236,7 @@ pub fn CalendarPage() -> impl IntoView {
                                             <a
                                                 class="day"
                                                 class:other-month=!in_month
-                                                class:today={d == today}
+                                                class:today={d == today.get()}
                                                 class:selected=move || selected.get() == d
                                                 class:weekend={d.weekday() >= 5}
                                                 href=format!("/calendar/{key}")
@@ -257,13 +258,13 @@ pub fn CalendarPage() -> impl IntoView {
                             }
                             .into_any()
                         })}
-                    </Suspense>
+                    </Transition>
                 </div>
 
                 <aside class="day-panel">
                     <div class="day-head">
                         <h3>{move || selected.get().long()}</h3>
-                        {move || (selected.get() == today).then(|| view! { <span class="today-badge">"Today"</span> })}
+                        {move || (selected.get() == today.get()).then(|| view! { <span class="today-badge">"Today"</span> })}
                     </div>
                     {move || match panel.get() {
                         Panel::Edit(input) => view! {
@@ -281,7 +282,7 @@ pub fn CalendarPage() -> impl IntoView {
                         // Reads the events itself, inside its own Suspense, so the
                         // server and the browser render the same thing.
                         Panel::List => view! {
-                            <Suspense fallback=|| ()>
+                            <Transition fallback=|| ()>
                                 {move || {
                                     let key = selected.get().to_string();
                                     Suspend::new(async move {
@@ -311,7 +312,7 @@ pub fn CalendarPage() -> impl IntoView {
                                         .into_any()
                                     })
                                 }}
-                            </Suspense>
+                            </Transition>
                             <button class="aero-btn add-event" on:click=move |_| new_event()>"+ Add event"</button>
                         }
                         .into_any(),

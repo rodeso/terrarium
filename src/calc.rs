@@ -1,6 +1,6 @@
 //! Arithmetic expression evaluator.
 //!
-//! Shared by the Calculator tab (runs in the browser for live previews and on
+//! Shared by the Calculator (runs in the browser for live previews and on
 //! the server when saving) and by the LLM's `calculate` tool (server).
 //!
 //! Supported syntax:

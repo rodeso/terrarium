@@ -10,6 +10,30 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Added
+
+- A desktop. Chat, Search, Calendar, Notes, Newsstand, Calculator and Account
+  now open as windows you can move, resize, minimize, maximize and snap to
+  the sides of the screen, instead of one fixed window with tabs. Several can
+  be open at once, and your layout is remembered in the browser.
+- A taskbar and Start menu to open apps, search the web, pick gadgets and
+  lock. Chat's button shows when a reply is being written and glows when one
+  is ready.
+- Desktop gadgets: a clock, a small calendar with your events, and a to-do
+  list. Drag them anywhere, or turn them off in the Start menu.
+- The to-do list is saved to your account, and its text is encrypted.
+  This adds a table to the database on first start, so back up
+  `data/terrarium.db` first if you might go back to an older version.
+- Terrarium's own mouse pointers. Switch back to your system's in the Theme
+  menu.
+
+### Changed
+
+- The wallpaper has hills, clouds and light rays, and the calculator has a
+  new icon.
+- On small screens, windows fill the screen and gadgets stack under the app
+  icons.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

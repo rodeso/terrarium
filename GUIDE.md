@@ -19,6 +19,14 @@ to and web searches, which go to search engines through your own
 
 ## Features
 
+- **Desktop.** Every app opens in its own window. Drag the title bar to move
+  it, or an edge or corner to resize it. Drop it on the left or right edge of
+  the screen to fill that half, or on the top edge to maximize; double-clicking
+  the title bar maximizes too. The taskbar and Start menu open apps, and the
+  thin button at the far right shows the desktop. The layout is remembered in
+  each browser.
+- **Gadgets.** A clock, a small calendar and a to-do list sit on the desktop.
+  Drag them where you like; turn them on or off in the Start menu.
 - **Chat** streams replies from a local model as they're written, renders
   Markdown and code blocks, accepts a text file attachment (up to 2 MB), and has
   an optional **Think** mode for models that support reasoning.
@@ -43,10 +51,11 @@ to and web searches, which go to search engines through your own
   history of what you and the assistant worked out.
 - **Accounts.** Sign in with a password the server never sees (OPAQUE), with a
   recovery key for when you forget it, a Lock button, and an optional
-  "keep me signed in" on trusted devices. Notes, events, chat history and
-  calculations are encrypted at rest.
+  "keep me signed in" on trusted devices. Notes, events, to-dos, chat history
+  and calculations are encrypted at rest.
 - **Themes.** Frutiger Aero, Frutiger Eco, Dark Aero, Technozen and DORFic,
-  remembered per browser.
+  remembered per browser. The **Theme** menu also switches between Terrarium's
+  mouse pointer and your system's.
 
 ## Requirements
 
@@ -139,7 +148,7 @@ LEPTOS_SITE_ADDR=127.0.0.1:8080 LEPTOS_ENV=PROD ./target/release/terrarium
 At startup the server asks Ollama what the model supports. If Ollama isn't
 running yet, the app still starts, but Think mode stays off until the next restart.
 
-If SearXNG isn't running, the Search tab says so and the assistant tells you
+If SearXNG isn't running, the Search window says so and the assistant tells you
 search isn't available.
 
 ## Configuration
@@ -197,7 +206,7 @@ sends it.
 
 ## Data
 
-Notes, calendar events, chat history, calculations, feeds and articles are
+Notes, calendar events, to-dos, chat history, calculations, feeds and articles are
 stored in `data/terrarium.db`. The schema is upgraded automatically on
 startup. Back it up by copying the file, and the key file next to it, while
 the app is stopped. The `data/` folder is not tracked by git.
@@ -235,7 +244,7 @@ Account page.
 **Sessions.** A sign-in lasts until the browser closes, or 8 hours without
 use, whichever is first. Restarting the server signs everyone out. "Keep me
 signed in" remembers that browser for 30 days, renewed while you use it; only
-tick it on your own devices. **Lock** in the sidebar signs out at once.
+tick it on your own devices. **Lock** in the Start menu signs out at once.
 Changing your password, making a new recovery key, forgetting devices,
 signing out other devices, inviting people and removing accounts all ask for
 your password again first.
@@ -247,12 +256,13 @@ These are encrypted with XChaCha20-Poly1305:
 
 - note titles and text;
 - event titles and notes;
+- to-dos;
 - chat history;
 - calculator history.
 
 These stay readable in the database file, because the app sorts or filters
 on them, or because they aren't private: event dates and times, note pin
-state and timestamps, feeds and articles.
+state and timestamps, which to-dos are done and when they were added, feeds and articles.
 
 **The key file.** `terrarium-server.key` (next to the database, readable only
 by you) is the server's OPAQUE key. If it's lost, passwords stop working, but
@@ -265,18 +275,21 @@ database backups. Set `TERRARIUM_KEY_FILE` to keep it somewhere else.
 src/
   main.rs        server entry point (Actix + Leptos routes)
   lib.rs         module list and browser entry point (hydrate)
-  app.rs         page shell, sidebar, routing, theme picker, clock
-  chat.rs        Chat tab and its server functions
+  app.rs         page shell, wallpaper, routing, theme picker
+  desktop.rs     windows, taskbar and Start menu
+  gadgets.rs     the clock and calendar gadgets, and moving gadgets around
+  todos.rs       the to-do list and its server functions
+  chat.rs        Chat app and its server functions
   server.rs      Ollama client, tool definitions, tool loop, streaming (server only)
   models.rs      model choice: per-person cloud API keys and tool permissions
   providers.rs   OpenAI-compatible and Anthropic streaming (server only)
-  calendar.rs    Calendar tab
-  notes.rs       Notes tab and note search/ranking
-  news.rs        Newsstand tab
+  calendar.rs    Calendar app
+  notes.rs       Notes app and note search/ranking
+  news.rs        Newsstand app
   feeds.rs       feed fetching, parsing and sanitizing (server only)
-  search.rs      Search tab and its server function
+  search.rs      Search app and its server function
   websearch.rs   SearXNG client and result formatting for the model (server only)
-  calculator.rs  Calculator tab
+  calculator.rs  Calculator app
   calc.rs        expression evaluator shared by the calculator and the model
   db.rs          SQLite storage, migrations and per-user encryption (server only)
   auth.rs        sign-in, setup, recovery and Account pages, OPAQUE in the browser
@@ -286,6 +299,7 @@ src/
   markdown.rs    safe Markdown rendering for model replies
   emoji.rs       emoji detection and wrapping
 style/main.css   all styles and themes
+style/pointers/  source drawings of the mouse pointers
 public/          static files served as-is
 Dockerfile       builds the optimized app into a small image
 compose.yaml     Terrarium and SearXNG containers
@@ -339,7 +353,7 @@ It does not push. Publish with:
 git push origin master --follow-tags
 ```
 
-The running app shows its version at the bottom of the sidebar.
+The running app shows its version at the bottom of the Start menu.
 
 ## License
 
@@ -347,7 +361,7 @@ Terrarium is free software under the [GNU Affero General Public License
 3.0](LICENSE) or any later version. You can use, study, change and share it.
 If you change it and let other people use it over a network, you have to
 offer them the source code of your version too, so it stays free for
-everyone. The version link at the bottom of the sidebar points to the source.
+everyone. The version link at the bottom of the Start menu points to the source.
 
 ## Limitations
 

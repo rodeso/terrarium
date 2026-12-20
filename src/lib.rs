@@ -8,12 +8,15 @@ pub mod calendar;
 pub mod calculator;
 pub mod chat;
 pub mod dates;
+pub mod desktop;
 pub mod emoji;
+pub mod gadgets;
 pub mod markdown;
 pub mod models;
 pub mod news;
 pub mod notes;
 pub mod search;
+pub mod todos;
 
 #[cfg(feature = "ssr")]
 pub mod accounts;

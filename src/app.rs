@@ -1,31 +1,16 @@
-//! The app shell: document, window chrome, sidebar navigation and routing.
-//! Each module (Chat, Calculator, …) lives in its own file and route.
+//! The app shell: the document, the wallpaper, routing and the theme
+//! picker. The desktop and its windows are in `desktop.rs`; each app
+//! (Chat, Calculator, …) lives in its own file.
 
-use crate::auth::{AccountPage, JoinPage, LoginPage, RecoverPage, SetupPage, auth_status, lock_now};
-use crate::calculator::CalculatorPage;
-use crate::calendar::CalendarPage;
-use crate::chat::{Chat, ChatPage};
-use crate::news::NewsPage;
-use crate::notes::NotesPage;
-use crate::search::SearchPage;
+use crate::auth::{JoinPage, LoginPage, RecoverPage, SetupPage};
+use crate::chat::Chat;
+use crate::desktop::{Changes, DesktopPage, DialogWindow};
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::components::{Route, Router, Routes};
-use leptos_router::hooks::use_location;
 use leptos_router::path;
 
-/// Modules shown in the sidebar: (label, path, icon class).
-/// To add one: add an entry here and a matching `<Route>` below.
-const MODULES: [(&str, &str, &str); 6] = [
-    ("Chat", "/", "icon-chat"),
-    ("Search", "/search", "icon-search"),
-    ("Calendar", "/calendar", "icon-calendar"),
-    ("Notes", "/notes", "icon-notes"),
-    ("Newsstand", "/news", "icon-news"),
-    ("Calculator", "/calculator", "icon-calc"),
-];
-
-/// Themes in the title bar picker: (id, name, description). The id is the
+/// Themes in the theme picker: (id, name, description). The id is the
 /// `data-theme` value on `<html>` that style/main.css keys on; "aero" is the
 /// default and has no overrides.
 const THEMES: [(&str, &str, &str); 5] = [
@@ -37,13 +22,13 @@ const THEMES: [(&str, &str, &str); 5] = [
 ];
 const THEME_KEY: &str = "theme";
 
-/// Pages shown without the sidebar, because nobody is signed in yet.
-const AUTH_PAGES: [&str; 4] = ["/login", "/setup", "/recover", "/join"];
+/// Set to "system" to use the computer's own pointer instead of Terrarium's.
+const POINTER_KEY: &str = "pointer";
 
 /// Runs before the first paint so a saved theme never flashes the default.
 /// `<html>` is outside the hydrated body, so setting it here is safe.
-const THEME_BOOT: &str =
-    "try{var t=localStorage.getItem('theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}";
+const THEME_BOOT: &str = "try{for(var k of ['theme','pointer']){var v=localStorage.getItem(k);\
+    if(v)document.documentElement.setAttribute('data-'+k,v)}}catch(e){}";
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
     view! {
@@ -65,140 +50,115 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
     }
 }
 
-/// Sky backdrop, glass window, sidebar, and the active module.
+/// The wallpaper, and on it the desktop or a sign-in page.
 #[component]
 pub fn App() -> impl IntoView {
     provide_meta_context();
-    // App-level so a streaming reply survives switching tabs.
-    provide_context(Chat::new());
+    let changes = Changes::new();
+    provide_context(changes);
+    // App-level so a streaming reply survives closing the chat window.
+    provide_context(Chat::new(changes));
 
     view! {
         <Stylesheet id="leptos" href="/pkg/terrarium.css" />
         <Title text="Terrarium" />
-
-        <div class="backdrop" aria-hidden="true">
-            {(0..9).map(|i| view! { <span class=format!("orb orb-{i}")></span> }).collect_view()}
-        </div>
-
+        <Wallpaper />
         <Router>
-            <div class="window">
-                <div class="titlebar">
-                    <span class="app-icon" aria-hidden="true"></span>
-                    <span class="title">"Terrarium"</span>
-                    <ThemePicker />
-                </div>
-                <WindowBody>
-                    <Routes fallback=|| view! {
-                        <section class="pane not-found">
-                            <h2>"Page not found"</h2>
-                            <a href="/">"Back to Chat"</a>
-                        </section>
-                    }>
-                        <Route path=path!("/") view=ChatPage />
-                        <Route path=path!("/search") view=SearchPage />
-                        <Route path=path!("/notes") view=NotesPage />
-                        <Route path=path!("/notes/:id") view=NotesPage />
-                        <Route path=path!("/calendar") view=CalendarPage />
-                        <Route path=path!("/calendar/:date") view=CalendarPage />
-                        <Route path=path!("/news") view=NewsPage />
-                        <Route path=path!("/news/:id") view=NewsPage />
-                        <Route path=path!("/calculator") view=CalculatorPage />
-                        <Route path=path!("/account") view=AccountPage />
-                        <Route path=path!("/login") view=LoginPage />
-                        <Route path=path!("/setup") view=SetupPage />
-                        <Route path=path!("/recover") view=RecoverPage />
-                        <Route path=path!("/join") view=JoinPage />
-                    </Routes>
-                </WindowBody>
-            </div>
+            <Routes fallback=|| view! {
+                <DialogWindow>
+                    <section class="pane not-found">
+                        <h2>"Page not found"</h2>
+                        <a href="/">"Back to the desktop"</a>
+                    </section>
+                </DialogWindow>
+            }>
+                <Route path=path!("/") view=DesktopPage />
+                // Addresses that open one app's window (see `desktop.rs`).
+                <Route path=path!("/chat") view=DesktopPage />
+                <Route path=path!("/search") view=DesktopPage />
+                <Route path=path!("/notes") view=DesktopPage />
+                <Route path=path!("/notes/:id") view=DesktopPage />
+                <Route path=path!("/calendar") view=DesktopPage />
+                <Route path=path!("/calendar/:date") view=DesktopPage />
+                <Route path=path!("/news") view=DesktopPage />
+                <Route path=path!("/news/:id") view=DesktopPage />
+                <Route path=path!("/calculator") view=DesktopPage />
+                <Route path=path!("/account") view=DesktopPage />
+                // Signed out.
+                <Route path=path!("/login") view=LoginPage />
+                <Route path=path!("/setup") view=SetupPage />
+                <Route path=path!("/recover") view=RecoverPage />
+                <Route path=path!("/join") view=JoinPage />
+            </Routes>
         </Router>
     }
 }
 
-/// The sidebar and the active page; sign-in pages get the whole window.
+/// The sky is the page background; this adds the light, hills and orbs.
+/// Themes recolor it or leave out parts (see "Wallpaper" in main.css).
 #[component]
-fn WindowBody(children: Children) -> impl IntoView {
-    let location = use_location();
-    let signed_out = move || location.pathname.with(|p| AUTH_PAGES.contains(&p.as_str()));
+fn Wallpaper() -> impl IntoView {
     view! {
-        <div class="window-body" class:signed-out=signed_out>
-            <Show when=move || !signed_out()>
-                <Sidebar />
-            </Show>
-            {children()}
+        <div class="backdrop" aria-hidden="true">
+            <svg class="landscape" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
+                <defs>
+                    <linearGradient id="wp-ray" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0" class="ray-out" />
+                        <stop offset="0.5" class="ray-in" />
+                        <stop offset="1" class="ray-out" />
+                    </linearGradient>
+                    <linearGradient id="wp-far" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0" class="far-top" />
+                        <stop offset="1" class="far-bottom" />
+                    </linearGradient>
+                    <linearGradient id="wp-mid" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0" class="mid-top" />
+                        <stop offset="1" class="mid-bottom" />
+                    </linearGradient>
+                    <linearGradient id="wp-near" x1="0" y1="0" x2="0.15" y2="1">
+                        <stop offset="0" class="near-top" />
+                        <stop offset="0.45" class="near-mid" />
+                        <stop offset="1" class="near-bottom" />
+                    </linearGradient>
+                    <radialGradient id="wp-cloud">
+                        <stop offset="0" stop-color="#fff" stop-opacity="0.95" />
+                        <stop offset="0.6" stop-color="#fff" stop-opacity="0.5" />
+                        <stop offset="1" stop-color="#fff" stop-opacity="0" />
+                    </radialGradient>
+                </defs>
+                <g class="rays" fill="url(#wp-ray)">
+                    <path d="M-100 470C260 250 560 620 940 400S1460 120 1720 250V330C1440 230 1250 300 960 470S300 420 -100 590Z" />
+                    <path d="M-100 330C300 520 640 180 1000 300S1500 520 1720 380V420C1480 580 1200 420 990 352S320 590 -100 410Z" />
+                    <path d="M-100 610C340 480 700 690 1080 520S1520 330 1720 420V440C1500 380 1330 440 1090 548S360 540 -100 650Z" />
+                </g>
+                <g class="clouds" fill="url(#wp-cloud)">
+                    <ellipse cx="330" cy="560" rx="210" ry="46" />
+                    <ellipse cx="430" cy="530" rx="120" ry="52" />
+                    <ellipse cx="250" cy="540" rx="90" ry="38" />
+                    <ellipse cx="1180" cy="500" rx="230" ry="40" />
+                    <ellipse cx="1110" cy="474" rx="110" ry="46" />
+                    <ellipse cx="1270" cy="480" rx="90" ry="34" />
+                </g>
+                <g class="hills">
+                    <path fill="url(#wp-far)" d="M0 690C220 610 420 640 640 680S1120 590 1600 660V900H0Z" />
+                    <path fill="url(#wp-mid)" d="M0 770C260 800 520 690 860 700S1360 790 1600 720V900H0Z" />
+                    <path fill="url(#wp-near)" d="M0 742C210 700 430 742 690 812S1240 880 1600 816V900H0Z" />
+                    <path class="hill-light" fill="none" d="M0 743C210 701 430 743 690 813S1240 881 1600 817" />
+                </g>
+            </svg>
+            {(0..9).map(|i| view! { <span class=format!("orb orb-{i}")></span> }).collect_view()}
         </div>
     }
 }
 
+/// Menu for switching themes and the pointer. The choices are saved in this
+/// browser's localStorage and applied to `<html>` at once.
 #[component]
-fn Sidebar() -> impl IntoView {
-    let location = use_location();
-    view! {
-        <nav class="sidebar" aria-label="Apps">
-            <div class="nav-heading">"Apps"</div>
-            {MODULES
-                .iter()
-                .map(|&(label, href, icon)| {
-                    // "/notes" is also active on "/notes/12"; "/" only on "/".
-                    let active = move || {
-                        location.pathname.with(|p| {
-                            p == href || (href != "/" && p.starts_with(href) && p[href.len()..].starts_with('/'))
-                        })
-                    };
-                    view! {
-                        <a
-                            class="nav-item"
-                            class:active=active
-                            href=href
-                            aria-current=move || active().then_some("page")
-                        >
-                            <span class=format!("nav-icon {icon}") aria-hidden="true"></span>
-                            {label}
-                        </a>
-                    }
-                })
-                .collect_view()}
-            <div class="sidebar-foot">
-                <AccountBox />
-                <Clock />
-                <div class="app-version">
-                    // AGPL section 13: people using the app can get its source.
-                    <a href=env!("CARGO_PKG_REPOSITORY") target="_blank" rel="noopener" title="Source code (GNU AGPL 3.0)">
-                        {concat!("Terrarium v", env!("CARGO_PKG_VERSION"))}
-                    </a>
-                </div>
-            </div>
-        </nav>
-    }
-}
-
-/// Who is signed in, with a link to the Account page and a Lock button.
-#[component]
-fn AccountBox() -> impl IntoView {
-    let status = Resource::new(|| (), |_| auth_status());
-    view! {
-        <Suspense fallback=|| ()>
-            {move || status.get().and_then(Result::ok).and_then(|s| s.username).map(|name| view! {
-                <div class="account-box">
-                    <a class="account-link" href="/account" title="Account and security">
-                        <span class="account-avatar" aria-hidden="true">
-                            {name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()}
-                        </span>
-                        <span class="account-name">{name}</span>
-                    </a>
-                    <button class="link-btn account-lock" on:click=move |_| lock_now() title="Sign out on this device; your password is needed next time">
-                        "Lock"
-                    </button>
-                </div>
-            })}
-        </Suspense>
-    }
-}
-
-/// Title bar menu for switching themes. The choice is saved in this
-/// browser's localStorage and applied to `<html data-theme>` at once.
-#[component]
-fn ThemePicker() -> impl IntoView {
+pub fn ThemePicker(
+    /// Open the menu upwards, for use in the taskbar.
+    #[prop(optional)]
+    up: bool,
+) -> impl IntoView {
     let current = RwSignal::new(THEMES[0].0.to_string());
     let open = RwSignal::new(false);
     // Read what the boot script applied (browser only).
@@ -209,6 +169,21 @@ fn ThemePicker() -> impl IntoView {
             }
         }
     });
+    let own_pointer = RwSignal::new(true);
+    Effect::new(move |_| {
+        let attribute = document().document_element().and_then(|e| e.get_attribute("data-pointer"));
+        own_pointer.set(attribute.as_deref() != Some("system"));
+    });
+    let choose_pointer = move |own: bool| {
+        own_pointer.set(own);
+        let value = if own { "terrarium" } else { "system" };
+        if let Some(root) = document().document_element() {
+            let _ = root.set_attribute("data-pointer", value);
+        }
+        if let Ok(Some(storage)) = window().local_storage() {
+            let _ = storage.set_item(POINTER_KEY, value);
+        }
+    };
     let choose = move |id: &'static str| {
         current.set(id.to_string());
         open.set(false);
@@ -226,6 +201,7 @@ fn ThemePicker() -> impl IntoView {
     view! {
         <div
             class="theme-picker"
+            class:up=up
             on:keydown=move |ev| {
                 if ev.key() == "Escape" {
                     open.set(false);
@@ -240,7 +216,7 @@ fn ThemePicker() -> impl IntoView {
                 on:click=move |_| open.update(|o| *o = !*o)
             >
                 <span class="theme-swatch" aria-hidden="true"></span>
-                "Theme"
+                <span class="theme-btn-label">"Theme"</span>
             </button>
             <Show when=move || open.get()>
                 <div class="menu-scrim" on:click=move |_| open.set(false)></div>
@@ -272,45 +248,23 @@ fn ThemePicker() -> impl IntoView {
                             }
                         })
                         .collect_view()}
+                    <label class="theme-pointer">
+                        <input
+                            type="checkbox"
+                            prop:checked=move || own_pointer.get()
+                            on:change=move |ev| choose_pointer(event_target_checked(&ev))
+                        />
+                        "Terrarium's own mouse pointer"
+                    </label>
                 </div>
             </Show>
         </div>
     }
 }
 
-/// Time and date in the sidebar footer, like the Windows 7 taskbar clock.
-/// Browser only: the server doesn't know the viewer's time zone, so nothing
-/// is rendered until the page is running in the browser.
-#[component]
-fn Clock() -> impl IntoView {
-    let now: RwSignal<Option<(String, String)>> = RwSignal::new(None);
-    Effect::new(move |_| {
-        let tick = move || {
-            let next = clock_text();
-            if now.get_untracked().as_ref() != Some(&next) {
-                now.set(Some(next));
-            }
-        };
-        tick();
-        // Checked every second so the minute flips on time; it only
-        // re-renders when the text changes.
-        if let Ok(handle) = set_interval_with_handle(tick, std::time::Duration::from_secs(1)) {
-            on_cleanup(move || handle.clear());
-        }
-    });
-    view! {
-        <div class="clock" title=move || now.get().map(|(t, d)| format!("{d}, {t}"))>
-            {move || now.get().map(|(time, date)| view! {
-                <div class="clock-time">{time}</div>
-                <div class="clock-date">{date}</div>
-            })}
-        </div>
-    }
-}
-
-/// ("14:05", "Tuesday, 10 November 2026") in the viewer's language and format.
-fn clock_text() -> (String, String) {
-    let date = js_sys::Date::new_0();
+/// ("14:05", "Tuesday, 10 November 2026", "10/11/2026") in the viewer's
+/// language and format.
+pub fn clock_text(date: &js_sys::Date) -> (String, String, String) {
     let locale = window().navigator().language().unwrap_or_else(|| "en-US".into());
     let options = |pairs: &[(&str, &str)]| {
         let o = js_sys::Object::new();
@@ -323,5 +277,6 @@ fn clock_text() -> (String, String) {
     let day: String = date
         .to_locale_date_string(&locale, &options(&[("weekday", "long"), ("day", "numeric"), ("month", "long"), ("year", "numeric")]))
         .into();
-    (time, day)
+    let short: String = date.to_locale_date_string(&locale, &wasm_bindgen::JsValue::UNDEFINED).into();
+    (time, day, short)
 }
