@@ -147,6 +147,9 @@ button:disabled { cursor: default; }
 
 /* ---------- Floating glass orbs in the backdrop ---------- */
 
+/* Nothing in the wallpaper moves: anything that never stops moving makes the
+   browser redraw all the glass above it, as often as the screen refreshes. */
+
 .backdrop { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
 .orb {
   position: absolute;
@@ -154,21 +157,16 @@ button:disabled { cursor: default; }
   background:
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.95) 0 7%, rgba(255, 255, 255, 0) 18%),
     radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0.55) 68%, rgba(190, 235, 255, 0.25) 72%, rgba(255, 255, 255, 0) 73%);
-  animation: drift 26s ease-in-out infinite alternate;
 }
 .orb-0 { width: 120px; height: 120px; left: 4%;  top: 62%; }
-.orb-1 { width: 54px;  height: 54px;  left: 12%; top: 18%; animation-duration: 21s; }
-.orb-2 { width: 200px; height: 200px; left: 70%; top: 58%; animation-duration: 32s; }
-.orb-3 { width: 36px;  height: 36px;  left: 88%; top: 30%; animation-duration: 18s; }
-.orb-4 { width: 80px;  height: 80px;  left: 55%; top: 6%;  animation-duration: 24s; }
-.orb-5 { width: 28px;  height: 28px;  left: 30%; top: 80%; animation-duration: 16s; }
-.orb-6 { width: 150px; height: 150px; left: 92%; top: 75%; animation-duration: 29s; }
-.orb-7 { width: 44px;  height: 44px;  left: 40%; top: 36%; animation-duration: 20s; }
-.orb-8 { width: 66px;  height: 66px;  left: 2%;  top: 2%;  animation-duration: 27s; }
-@keyframes drift {
-  from { transform: translate(0, 0); }
-  to   { transform: translate(24px, -36px); }
-}
+.orb-1 { width: 54px;  height: 54px;  left: 12%; top: 18%; }
+.orb-2 { width: 200px; height: 200px; left: 70%; top: 58%; }
+.orb-3 { width: 36px;  height: 36px;  left: 88%; top: 30%; }
+.orb-4 { width: 80px;  height: 80px;  left: 55%; top: 6%; }
+.orb-5 { width: 28px;  height: 28px;  left: 30%; top: 80%; }
+.orb-6 { width: 150px; height: 150px; left: 92%; top: 75%; }
+.orb-7 { width: 44px;  height: 44px;  left: 40%; top: 36%; }
+.orb-8 { width: 66px;  height: 66px;  left: 2%;  top: 2%; }
 
 /* ---------- App icons ---------- */
 
@@ -1616,7 +1614,7 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .orb, .typing span, .thinking.active .thinking-orb, .icon-refresh.spinning { animation: none; }
+  .typing span, .thinking.active .thinking-orb, .icon-refresh.spinning { animation: none; }
 }
 
 /* ==========================================================================
@@ -1792,7 +1790,7 @@ html[data-theme="eco"] {
     linear-gradient(180deg, #86d3c4 0%, #c4eedc 40%, #eaf8e4 70%, #f8fdf2 100%);
   background-color: #c4eedc;
 }
-/* Half the orbs become drifting leaves, the rest dew drops. */
+/* Half the orbs become leaves, the rest dew drops. */
 [data-theme="eco"] .orb:nth-child(odd) {
   border-radius: 0 100% 0 100%;
   opacity: 0.62;
@@ -1801,16 +1799,12 @@ html[data-theme="eco"] {
     radial-gradient(circle at 30% 28%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 42%),
     linear-gradient(135deg, #c4f58a, #5cbf3a 55%, #2f8f2a);
   box-shadow: 0 6px 14px rgba(30, 90, 20, 0.2);
-  animation-name: sway;
+  transform: rotate(-10deg);
 }
 [data-theme="eco"] .orb:nth-child(even) {
   background:
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.95) 0 7%, rgba(255, 255, 255, 0) 18%),
     radial-gradient(circle at 50% 50%, rgba(220, 255, 230, 0.08) 55%, rgba(255, 255, 255, 0.6) 68%, rgba(170, 240, 190, 0.3) 72%, rgba(255, 255, 255, 0) 73%);
-}
-@keyframes sway {
-  from { transform: translate(0, 0) rotate(-10deg); }
-  to   { transform: translate(30px, -26px) rotate(16deg); }
 }
 
 /* ---------- Dark Aero: black glass, aurora, cyan glow ---------- */
@@ -2073,9 +2067,6 @@ html[data-theme="dorfic"] {
   box-shadow: 0 0 0 1px rgba(180, 70, 0, 0.45), 0 0 6px rgba(255, 140, 40, 0.7);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-theme] .orb { animation: none; }
-}
 
 /* ==========================================================================
    Accounts: sign-in pages and the Account app
@@ -2194,8 +2185,6 @@ html[data-theme="dorfic"] {
 .near-top { stop-color: var(--near-1); } .near-mid { stop-color: var(--near-2); } .near-bottom { stop-color: var(--near-3); }
 .hill-light { stroke: var(--near-light); stroke-width: 3; opacity: 0.7; }
 .rays { mix-blend-mode: screen; }
-.clouds { animation: clouds 120s ease-in-out infinite alternate; }
-@keyframes clouds { from { transform: translateX(-60px); } to { transform: translateX(90px); } }
 [data-theme="dark-aero"] .clouds, [data-theme="dark-aero"] .hills,
 [data-theme="technozen"] .landscape, [data-theme="dorfic"] .landscape { display: none; }
 
@@ -2727,11 +2716,6 @@ html:not([data-pointer="system"]) .desktop.dragging .gadget { cursor: url("/poin
 
 .radio-bars { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; width: 18px; height: 16px; }
 .radio-bars i { flex: 1; height: 100%; border-radius: 1px; background: linear-gradient(180deg, var(--green-1), var(--green-2)); transform: scaleY(0.16); transform-origin: bottom; }
-.radio-bars.playing i { animation: radio-bar 0.9s ease-in-out infinite alternate; }
-.radio-bars.playing i:nth-child(2) { animation-duration: 0.62s; }
-.radio-bars.playing i:nth-child(3) { animation-duration: 0.78s; animation-delay: -0.3s; }
-.radio-bars.playing i:nth-child(4) { animation-duration: 0.54s; animation-delay: -0.2s; }
-@keyframes radio-bar { from { transform: scaleY(0.2); } to { transform: scaleY(1); } }
 
 .transport { flex: none; display: flex; align-items: center; gap: 5px; }
 .transport button {
@@ -2926,7 +2910,7 @@ html:not([data-pointer="system"]) .desktop.dragging .gadget { cursor: url("/poin
 @media (hover: none) and (pointer: coarse) { .theme-pointer { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-window, .start-menu, .gadgets, .clouds, .radio-bars.playing i, .task-btn.glows, .task-btn.working::after { animation: none; }
-  .radio-bars.playing i { transform: scaleY(0.6); }
+  .app-window, .start-menu, .gadgets, .task-btn.glows, .task-btn.working::after { animation: none; }
+  .radio-bars.playing i { transform: scaleY(0.6) !important; }
   .app-window.minimized { transition: none; }
 }

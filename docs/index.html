@@ -44,18 +44,16 @@ a:focus-visible, button:focus-visible { outline: 2px solid #fff; outline-offset:
   background:
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.95) 0 7%, rgba(255, 255, 255, 0) 18%),
     radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0.55) 68%, rgba(190, 235, 255, 0.25) 72%, rgba(255, 255, 255, 0) 73%);
-  animation: drift 26s ease-in-out infinite alternate;
 }
 .orb:nth-child(1) { width: 120px; height: 120px; left: 3%;  top: 520px; }
-.orb:nth-child(2) { width: 54px;  height: 54px;  left: 10%; top: 110px; animation-duration: 21s; }
-.orb:nth-child(3) { width: 210px; height: 210px; left: 78%; top: 440px; animation-duration: 32s; }
-.orb:nth-child(4) { width: 36px;  height: 36px;  left: 88%; top: 170px; animation-duration: 18s; }
-.orb:nth-child(5) { width: 80px;  height: 80px;  left: 62%; top: 40px;  animation-duration: 24s; }
-.orb:nth-child(6) { width: 28px;  height: 28px;  left: 28%; top: 300px; animation-duration: 16s; }
-.orb:nth-child(7) { width: 150px; height: 150px; left: 90%; top: 900px; animation-duration: 29s; }
-.orb:nth-child(8) { width: 66px;  height: 66px;  left: 6%;  top: 1050px; animation-duration: 27s; }
-@keyframes drift { from { transform: translate(0, 0); } to { transform: translate(24px, -36px); } }
-@media (prefers-reduced-motion: reduce) { .orb { animation: none; } html { scroll-behavior: auto; } }
+.orb:nth-child(2) { width: 54px;  height: 54px;  left: 10%; top: 110px; }
+.orb:nth-child(3) { width: 210px; height: 210px; left: 78%; top: 440px; }
+.orb:nth-child(4) { width: 36px;  height: 36px;  left: 88%; top: 170px; }
+.orb:nth-child(5) { width: 80px;  height: 80px;  left: 62%; top: 40px; }
+.orb:nth-child(6) { width: 28px;  height: 28px;  left: 28%; top: 300px; }
+.orb:nth-child(7) { width: 150px; height: 150px; left: 90%; top: 900px; }
+.orb:nth-child(8) { width: 66px;  height: 66px;  left: 6%;  top: 1050px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 /* Top bar */
 .top { display: flex; align-items: center; gap: 12px; padding: 18px 0; }
@@ -257,7 +255,7 @@ footer a { color: #fff; }
 
   <main>
     <section class="hero">
-      <span class="badge">v0.7.0 · Free and open source</span>
+      <span class="badge">v0.7.1 · Free and open source</span>
       <h1>Terrarium</h1>
       <p class="tagline">Your own AI, in a little world of its own.</p>
       <p class="lead">A private assistant that runs on your computer, with your notes, calendar, news and web search built in. You choose the model. Terrarium gives it a world to work in.</p>
@@ -334,7 +332,7 @@ cd terrarium</pre></div></div>
   <div class="wrap">
     <p class="final">A small world where everything works together.</p>
     <a class="btn aqua" href="https://github.com/rodeso/terrarium">Get Terrarium on GitHub</a>
-    <small>Terrarium v0.7.0 · Free software under the <a href="https://github.com/rodeso/terrarium/blob/master/LICENSE">GNU AGPL 3.0</a> · Built with Rust, <a href="https://leptos.dev">Leptos</a> and a lot of glass</small>
+    <small>Terrarium v0.7.1 · Free software under the <a href="https://github.com/rodeso/terrarium/blob/master/LICENSE">GNU AGPL 3.0</a> · Built with Rust, <a href="https://leptos.dev">Leptos</a> and a lot of glass</small>
   </div>
 </footer>
 </body>

@@ -10,6 +10,12 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Fixed
+
+- High processor and graphics use while Terrarium was on screen. The clouds
+  and bubbles in the wallpaper no longer drift, which made the browser redraw
+  everything all the time, and the radio's bars move a few times a second.
+
 ## [0.7.0] - 2026-12-20
 
 ### Added

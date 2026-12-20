@@ -91,6 +91,10 @@ pub async fn remove_favorite_station(id: String) -> Result<(), ServerFnError> {
 /// How long a station may stay silent before giving up on it.
 const PATIENCE: Duration = Duration::from_secs(20);
 const VOLUME_KEY: &str = "radio-volume";
+/// How often the dancing bars move. A CSS animation would be smoother, but
+/// redraws the glass around it at the screen's full rate for as long as the
+/// music plays.
+const BEAT: Duration = Duration::from_millis(280);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
@@ -113,6 +117,8 @@ pub struct Radio {
     /// Why favorites couldn't be loaded or saved.
     error: RwSignal<Option<String>>,
     audio: NodeRef<html::Audio>,
+    /// Counts up while a station plays, to move the bars.
+    beat: RwSignal<usize>,
     /// Goes up whenever the player does something else, so an old timer
     /// knows it's out of date.
     turn: StoredValue<u32>,
@@ -134,6 +140,7 @@ impl Radio {
             favorites_loaded: RwSignal::new(false),
             error: RwSignal::new(None),
             audio: NodeRef::new(),
+            beat: RwSignal::new(0),
             turn: StoredValue::new(0),
         }
     }
@@ -307,6 +314,14 @@ pub fn RadioPlayer() -> impl IntoView {
         }
     });
 
+    let playing = Memo::new(move |_| radio.status.get() == Status::Playing);
+    Effect::new(move |timer: Option<Option<IntervalHandle>>| {
+        if let Some(timer) = timer.flatten() {
+            timer.clear();
+        }
+        playing.get().then(|| set_interval_with_handle(move || radio.beat.update(|b| *b = b.wrapping_add(1)), BEAT).ok()).flatten()
+    });
+
     let on = move || untrack(|| radio.on());
     view! {
         <audio
@@ -427,13 +442,24 @@ fn Transport() -> impl IntoView {
     }
 }
 
+/// How tall a bar is at a beat, from 0 to 1. Not the real sound, which
+/// browsers don't let pages look at for most stations.
+fn bar_height(beat: usize, bar: usize) -> f64 {
+    const HEIGHTS: [f64; 11] = [0.35, 0.8, 0.5, 1.0, 0.25, 0.65, 0.9, 0.4, 0.75, 0.3, 0.6];
+    HEIGHTS[(beat % HEIGHTS.len() * (bar + 1) + bar * 3) % HEIGHTS.len()]
+}
+
 /// Bars that dance while a station plays.
 #[component]
 fn Bars() -> impl IntoView {
     let radio = expect_context::<Radio>();
     view! {
         <span class="radio-bars" class:playing=move || radio.status.get() == Status::Playing aria-hidden="true">
-            <i></i><i></i><i></i><i></i>
+            {(0..4)
+                .map(|bar| view! {
+                    <i style:transform=move || (radio.status.get() == Status::Playing).then(|| format!("scaleY({})", bar_height(radio.beat.get(), bar)))></i>
+                })
+                .collect_view()}
         </span>
     }
 }
