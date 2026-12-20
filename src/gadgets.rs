@@ -1,10 +1,12 @@
-//! Desktop gadgets: a clock, a small calendar and the to-do list. Each can
+//! Desktop gadgets: a clock, a small calendar, the to-do list and a remote
+//! for the radio. Each can
 //! be dragged anywhere on the desktop, closed, and brought back from the
 //! Start menu.
 
 use crate::calendar::{Event, list_events};
 use crate::dates::{Date, WEEKDAYS};
 use crate::desktop::{Changes, DRAG_SLOP, Desktop};
+use crate::radio::RadioGadget;
 use crate::todos::TodoList;
 use leptos::html;
 use leptos::prelude::*;
@@ -18,16 +20,18 @@ pub enum GadgetKind {
     Clock,
     Calendar,
     Todo,
+    Radio,
 }
 
 impl GadgetKind {
-    pub const ALL: [GadgetKind; 3] = [GadgetKind::Clock, GadgetKind::Calendar, GadgetKind::Todo];
+    pub const ALL: [GadgetKind; 4] = [GadgetKind::Clock, GadgetKind::Calendar, GadgetKind::Todo, GadgetKind::Radio];
 
     pub fn label(self) -> &'static str {
         match self {
             GadgetKind::Clock => "Clock",
             GadgetKind::Calendar => "Calendar",
             GadgetKind::Todo => "To-do list",
+            GadgetKind::Radio => "Radio",
         }
     }
 
@@ -36,6 +40,7 @@ impl GadgetKind {
             GadgetKind::Clock => "gadget gadget-clock",
             GadgetKind::Calendar => "gadget gadget-calendar",
             GadgetKind::Todo => "gadget gadget-todo",
+            GadgetKind::Radio => "gadget gadget-radio",
         }
     }
 }
@@ -164,6 +169,7 @@ fn GadgetFrame(gadget: Gadget) -> impl IntoView {
                 GadgetKind::Clock => view! { <ClockGadget /> }.into_any(),
                 GadgetKind::Calendar => view! { <CalendarGadget /> }.into_any(),
                 GadgetKind::Todo => view! { <TodoList /> }.into_any(),
+                GadgetKind::Radio => view! { <RadioGadget /> }.into_any(),
             }}
             <button
                 type="button"

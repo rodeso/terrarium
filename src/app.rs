@@ -5,6 +5,7 @@
 use crate::auth::{JoinPage, LoginPage, RecoverPage, SetupPage};
 use crate::chat::Chat;
 use crate::desktop::{Changes, DesktopPage, DialogWindow};
+use crate::radio::{Radio, RadioPlayer};
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::components::{Route, Router, Routes};
@@ -37,6 +38,8 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
             <head>
                 <meta charset="utf-8" />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
+                // Sites you open, and radio stations, needn't know where from.
+                <meta name="referrer" content="same-origin" />
                 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
                 <script inner_html=THEME_BOOT></script>
                 <AutoReload options=options.clone() />
@@ -58,11 +61,13 @@ pub fn App() -> impl IntoView {
     provide_context(changes);
     // App-level so a streaming reply survives closing the chat window.
     provide_context(Chat::new(changes));
+    provide_context(Radio::new());
 
     view! {
         <Stylesheet id="leptos" href="/pkg/terrarium.css" />
         <Title text="Terrarium" />
         <Wallpaper />
+        <RadioPlayer />
         <Router>
             <Routes fallback=|| view! {
                 <DialogWindow>
@@ -83,6 +88,7 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/news") view=DesktopPage />
                 <Route path=path!("/news/:id") view=DesktopPage />
                 <Route path=path!("/calculator") view=DesktopPage />
+                <Route path=path!("/radio") view=DesktopPage />
                 <Route path=path!("/todo") view=DesktopPage />
                 <Route path=path!("/account") view=DesktopPage />
                 // Signed out.

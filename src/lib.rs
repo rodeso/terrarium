@@ -15,6 +15,7 @@ pub mod markdown;
 pub mod models;
 pub mod news;
 pub mod notes;
+pub mod radio;
 pub mod search;
 pub mod todos;
 
@@ -28,6 +29,8 @@ pub mod feeds;
 pub mod providers;
 #[cfg(feature = "ssr")]
 pub mod server;
+#[cfg(feature = "ssr")]
+pub mod stations;
 #[cfg(feature = "ssr")]
 pub mod vault;
 #[cfg(feature = "ssr")]

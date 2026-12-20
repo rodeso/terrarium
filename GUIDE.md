@@ -8,14 +8,16 @@ For a quick overview, see the [README](README.md).
 A personal productivity app that runs entirely on your own machine: a chat
 assistant powered by a local [Ollama](https://ollama.com) model, plus web
 search, a calendar, notes, a news reader and a calculator that the assistant
-can use.
+can use, and a radio.
 
 Written in Rust with [Leptos](https://leptos.dev) (server-rendered, hydrated
 in the browser) and [Actix Web](https://actix.rs). Data is kept in a local
 SQLite file, encrypted with a key that only your password or recovery key
 unlocks. Nothing leaves your computer except the news feeds you subscribe
-to and web searches, which go to search engines through your own
-[SearXNG](https://docs.searxng.org).
+to, web searches, which go to search engines through your own
+[SearXNG](https://docs.searxng.org), and the radio: station searches go to
+[Radio Browser](https://www.radio-browser.info), and a station you play sees
+your internet address, as any site you visit does.
 
 ## Features
 
@@ -26,7 +28,8 @@ to and web searches, which go to search engines through your own
   thin button at the far right shows the desktop. The layout is remembered in
   each browser. Phones show one app at a time instead, with tabs along
   the top, including one for the to-do list.
-- **Gadgets.** A clock, a small calendar and a to-do list sit on the desktop.
+- **Gadgets.** A clock, a small calendar, a to-do list and a radio remote sit on
+  the desktop.
   Drag them where you like; turn them on or off in the Start menu.
 - **Chat** streams replies from a local model as they're written, renders
   Markdown and code blocks, accepts a text file attachment (up to 2 MB), and has
@@ -50,6 +53,9 @@ to and web searches, which go to search engines through your own
   Article HTML is sanitized before it is stored.
 - **Calculator.** Uses the same evaluator as the assistant, with a shared
   history of what you and the assistant worked out.
+- **Radio.** Internet radio from [Radio Browser](https://www.radio-browser.info),
+  a free directory kept by volunteers. Search by name, genre or country and
+  save favorites. It keeps playing when its window is closed.
 - **Accounts.** Sign in with a password the server never sees (OPAQUE), with a
   recovery key for when you forget it, a Lock button, and an optional
   "keep me signed in" on trusted devices. Notes, events, to-dos, chat history
@@ -258,12 +264,13 @@ These are encrypted with XChaCha20-Poly1305:
 - note titles and text;
 - event titles and notes;
 - to-dos;
+- favorite radio stations;
 - chat history;
 - calculator history.
 
 These stay readable in the database file, because the app sorts or filters
 on them, or because they aren't private: event dates and times, note pin
-state and timestamps, which to-dos are done and when they were added, feeds and articles.
+state and timestamps, which to-dos are done and when they were added, when a station was saved, feeds and articles.
 
 **The key file.** `terrarium-server.key` (next to the database, readable only
 by you) is the server's OPAQUE key. If it's lost, passwords stop working, but
@@ -292,6 +299,8 @@ src/
   websearch.rs   SearXNG client and result formatting for the model (server only)
   calculator.rs  Calculator app
   calc.rs        expression evaluator shared by the calculator and the model
+  radio.rs       Radio app, gadget and player
+  stations.rs    station directory lookups (server only)
   db.rs          SQLite storage, migrations and per-user encryption (server only)
   auth.rs        sign-in, setup, recovery and Account pages, OPAQUE in the browser
   accounts.rs    OPAQUE server side, sessions, devices, sign-in gate (server only)

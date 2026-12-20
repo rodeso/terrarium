@@ -14,6 +14,7 @@ use crate::calculator::Calculation;
 use crate::calendar::{Event, EventInput};
 use crate::news::{Article, ArticleSummary, FeedInfo};
 use crate::notes::{Note, NoteSummary, snippet};
+use crate::radio::Station;
 use crate::todos::Todo;
 use crate::vault::{Key, VaultError};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -169,12 +170,23 @@ const MIGRATIONS: &[&str] = &[
         sealed     BLOB    NOT NULL
     );
     CREATE INDEX todos_by_user ON todos (user_id, done, id);",
+    // Favorite radio stations.
+    "CREATE TABLE stations (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        created_ms INTEGER NOT NULL,
+        sealed     BLOB    NOT NULL
+    );
+    CREATE INDEX stations_by_user ON stations (user_id, id);",
 ];
 
 /// Oldest articles beyond this many per feed are dropped after a refresh.
 const MAX_ARTICLES_PER_FEED: i64 = 300;
 /// Oldest calculations beyond this many per user are dropped.
 const MAX_CALCULATIONS: i64 = 1000;
+
+/// Most favorite radio stations per user.
+const MAX_STATIONS: usize = 200;
 
 /// Whose data a query touches, and the key to their sealed rows.
 #[derive(Clone, Debug)]
@@ -754,6 +766,57 @@ impl Db {
     }
 }
 
+// ---------------- Radio ----------------
+
+impl Db {
+    /// Favorite radio stations, oldest first, with their row ids. Only the
+    /// owner's key can read them, so finding one means opening them all.
+    fn open_stations(c: &Connection, owner: &Owner) -> rusqlite::Result<Vec<(i64, Station)>> {
+        let mut stmt = c.prepare("SELECT id, sealed FROM stations WHERE user_id = ?1 ORDER BY id")?;
+        let rows = stmt.query_map(params![owner.id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?;
+        rows.map(|row| {
+            let (id, sealed) = row?;
+            Ok((id, owner.open("stations", &sealed)?))
+        })
+        .collect()
+    }
+
+    pub async fn stations(&self, owner: Owner) -> Result<Vec<Station>, String> {
+        self.run(move |c| Ok(Self::open_stations(c, &owner)?.into_iter().map(|(_, s)| s).collect())).await
+    }
+
+    /// Adds a favorite; one that's already there stays as it is.
+    pub async fn add_station(&self, owner: Owner, station: Station) -> Result<(), String> {
+        let added = self
+            .run(move |c| {
+                let saved = Self::open_stations(c, &owner)?;
+                if saved.iter().any(|(_, s)| s.id == station.id) {
+                    return Ok(true);
+                }
+                if saved.len() >= MAX_STATIONS {
+                    return Ok(false);
+                }
+                c.execute(
+                    "INSERT INTO stations (user_id, created_ms, sealed) VALUES (?1, ?2, ?3)",
+                    params![owner.id, now_ms(), owner.seal("stations", &station)],
+                )?;
+                Ok(true)
+            })
+            .await?;
+        if added { Ok(()) } else { Err(format!("That's the most favorites you can have ({MAX_STATIONS}). Remove one first.")) }
+    }
+
+    pub async fn remove_station(&self, owner: Owner, station_id: String) -> Result<(), String> {
+        self.run(move |c| {
+            for (id, _) in Self::open_stations(c, &owner)?.into_iter().filter(|(_, s)| s.id == station_id) {
+                c.execute("DELETE FROM stations WHERE id = ?1 AND user_id = ?2", params![id, owner.id])?;
+            }
+            Ok(())
+        })
+        .await
+    }
+}
+
 // ---------------- To-dos ----------------
 
 impl Db {
@@ -1271,6 +1334,7 @@ mod tests {
             let owner = Owner { id: bob, key: Key::random() };
             db.create_note(owner.clone()).await.unwrap();
             db.add_todo(owner.clone(), "water the fern".into()).await.unwrap();
+            db.add_station(owner.clone(), station("a")).await.unwrap();
             db.append_chat(owner.clone(), vec!["hi".to_string()]).await.unwrap();
             db.upsert_feed(bob, "https://example.com/feed".into(), "Example".into(), None).await.unwrap();
             assert!(!db.remove_member(admin).await.unwrap());
@@ -1279,7 +1343,7 @@ mod tests {
                 .run(move |c| {
                     c.query_row(
                         "SELECT (SELECT count(*) FROM notes) + (SELECT count(*) FROM chat_messages) + (SELECT count(*) FROM feeds)
-                            + (SELECT count(*) FROM todos)",
+                            + (SELECT count(*) FROM todos) + (SELECT count(*) FROM stations)",
                         [],
                         |r| r.get::<_, i64>(0),
                     )
@@ -1289,6 +1353,41 @@ mod tests {
             assert_eq!(left, 0);
             assert_eq!(db.members().await.unwrap().len(), 1);
         });
+    }
+
+    #[test]
+    fn stations_are_private_and_saved_once() {
+        actix_web::rt::System::new().block_on(async {
+            let c = Connection::open_in_memory().unwrap();
+            migrate(&c).unwrap();
+            c.execute_batch(
+                "INSERT INTO users (id, username, password_file, dk_password, dk_recovery, created_ms) VALUES (1, 'a', x'', x'', x'', 0), (2, 'b', x'', x'', x'', 0);",
+            )
+            .unwrap();
+            let db = Db { conn: Arc::new(Mutex::new(c)), path: PathBuf::from(":memory:") };
+            let (a, b) = (Owner { id: 1, key: Key::random() }, Owner { id: 2, key: Key::random() });
+            for id in ["x", "y", "x"] {
+                db.add_station(a.clone(), station(id)).await.unwrap();
+            }
+            assert_eq!(db.stations(a.clone()).await.unwrap(), [station("x"), station("y")]);
+            db.remove_station(b.clone(), "x".into()).await.unwrap();
+            assert!(db.stations(b).await.unwrap().is_empty());
+            db.remove_station(a.clone(), "x".into()).await.unwrap();
+            assert_eq!(db.stations(a).await.unwrap(), [station("y")]);
+        });
+    }
+
+    fn station(id: &str) -> Station {
+        Station {
+            id: id.into(),
+            name: format!("Station {id}"),
+            url: "https://radio.example/live".into(),
+            homepage: None,
+            tags: vec![],
+            country: String::new(),
+            codec: "MP3".into(),
+            bitrate: 128,
+        }
     }
 
     #[test]

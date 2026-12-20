@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a76"/><stop offset=".5" stop-color="#e2492c"/><stop offset=".52" stop-color="#cf3418"/><stop offset="1" stop-color="#a51f0a"/></linearGradient>
+<radialGradient id="cone" cx=".5" cy=".3" r=".8"><stop offset="0" stop-color="#8ba0b5"/><stop offset=".6" stop-color="#43566b"/><stop offset="1" stop-color="#22303f"/></radialGradient>
+<linearGradient id="dial" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffdf0"/><stop offset="1" stop-color="#ffe08a"/></linearGradient>
+<linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#bccbd9"/><stop offset="1" stop-color="#8496a8"/></linearGradient></defs>
+<path d="M17 20 47 4.500" stroke="#5a6d80" stroke-width="3" stroke-linecap="round"/><circle cx="48" cy="4.800" r="3" fill="url(#chrome)" stroke="#51647a"/>
+<rect x="4" y="18" width="56" height="40" rx="8" fill="url(#body)" stroke="#6f1404" stroke-width="1.600"/>
+<rect x="5.700" y="19.700" width="52.600" height="36.600" rx="6.400" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.100"/>
+<circle cx="22" cy="38.500" r="13" fill="url(#chrome)" stroke="#6f1404" stroke-opacity=".7"/><circle cx="22" cy="38.500" r="10.300" fill="url(#cone)"/>
+<circle cx="22" cy="38.500" r="3.800" fill="#9fb3c6" stroke="#22303f"/>
+<rect x="39" y="26" width="16" height="10.500" rx="2" fill="url(#dial)" stroke="#6f1404"/><path d="M42 32.500v-3M45.500 32.500v-3M52 32.500v-3" stroke="#8a6a1c" stroke-width="1.400"/><path d="M48.800 34.500v-7" stroke="#d8261a" stroke-width="1.800"/>
+<circle cx="43" cy="47" r="4.200" fill="url(#chrome)" stroke="#6f1404"/><circle cx="52.500" cy="47" r="3.200" fill="url(#chrome)" stroke="#6f1404"/></svg>

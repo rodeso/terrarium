@@ -10,6 +10,18 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Added
+
+- Radio: an app for listening to internet radio. Find stations by name, genre
+  or country in the free Radio Browser directory, and save your favorites,
+  which are encrypted like your notes. The music goes on when you close the
+  window, and keyboard, headphone and lock-screen buttons work too.
+- A radio gadget for the desktop, and a Radio tab on phones.
+
+### Changed
+
+- Sites you open from Terrarium are no longer told its address.
+
 ## [0.6.1] - 2026-12-20
 
 ### Changed

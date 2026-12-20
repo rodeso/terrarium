@@ -19,6 +19,7 @@ use crate::dates::Date;
 use crate::gadgets::{Gadget, GadgetKind, Gadgets, SavedSpot};
 use crate::news::NewsPage;
 use crate::notes::NotesPage;
+use crate::radio::RadioPage;
 use crate::search::{self, SearchPage};
 use crate::todos::{TodoPage, Todos};
 use leptos::prelude::*;
@@ -50,19 +51,21 @@ pub enum AppId {
     Notes,
     News,
     Calculator,
+    Radio,
     Todo,
     Account,
 }
 
 /// To add an app: add it here, in [`AppId::about`] and [`AppPage`], and add
 /// its addresses to the routes in `app.rs`.
-const APPS: [AppId; 8] = [
+const APPS: [AppId; 9] = [
     AppId::Chat,
     AppId::Search,
     AppId::Calendar,
     AppId::Notes,
     AppId::News,
     AppId::Calculator,
+    AppId::Radio,
     AppId::Todo,
     AppId::Account,
 ];
@@ -87,6 +90,7 @@ impl AppId {
             AppId::Notes => ("Notes", "/notes", "icon-notes", (860.0, 580.0), (340.0, 300.0)),
             AppId::News => ("Newsstand", "/news", "icon-news", (960.0, 640.0), (340.0, 320.0)),
             AppId::Calculator => ("Calculator", "/calculator", "icon-calc", (760.0, 600.0), (320.0, 420.0)),
+            AppId::Radio => ("Radio", "/radio", "icon-radio", (600.0, 600.0), (320.0, 380.0)),
             AppId::Todo => ("To-do", "/todo", "icon-todo", (360.0, 460.0), (280.0, 260.0)),
             AppId::Account => ("Account", "/account", "icon-account", (640.0, 620.0), (340.0, 320.0)),
         };
@@ -271,7 +275,7 @@ pub struct Desktop {
     pub(crate) dragging: RwSignal<bool>,
     /// The saved layout has been applied (always false on the server).
     ready: RwSignal<bool>,
-    pub gadgets: [Gadget; 3],
+    pub gadgets: [Gadget; GadgetKind::ALL.len()],
     /// What "Show desktop" put away, to bring back on the second click.
     put_away: StoredValue<Vec<AppId>>,
     pub clock: RwSignal<Option<ClockTime>>,
@@ -755,6 +759,7 @@ fn AppPage(app: AppId) -> impl IntoView {
         AppId::Notes => view! { <NotesPage /> }.into_any(),
         AppId::News => view! { <NewsPage /> }.into_any(),
         AppId::Calculator => view! { <CalculatorPage /> }.into_any(),
+        AppId::Radio => view! { <RadioPage /> }.into_any(),
         AppId::Todo => view! { <TodoPage /> }.into_any(),
         AppId::Account => view! { <AccountPage /> }.into_any(),
     }

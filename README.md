@@ -49,7 +49,7 @@ skies and green leaves. And everything runs on your own machine.
 
 | | |
 |---|---|
-| **Desktop** | Apps open in windows you can move, resize and snap, with a taskbar, a Start menu and a clock, calendar and to-do list on the desktop. |
+| **Desktop** | Apps open in windows you can move, resize and snap, with a taskbar, a Start menu and a clock, calendar, to-do list and radio on the desktop. |
 | **Chat** | Streams replies from a local [Ollama](https://ollama.com) model, or from a cloud model (OpenAI-compatible or Anthropic) with your own API key, with Markdown, code blocks, file attachments and an optional Think mode. |
 | **Tools** | The assistant can calculate, search and write notes, read the news, check and add calendar events, and search the web. Every step shows in the reply, with a link to what it used. |
 | **Search** | Web search through your own [SearXNG](https://docs.searxng.org), with no account and no tracking cookies. |
@@ -57,6 +57,7 @@ skies and green leaves. And everything runs on your own machine.
 | **Notes** | Markdown notes with autosave, search and pinning. |
 | **Newsstand** | RSS, Atom and JSON Feed reader with sanitized articles. |
 | **Calculator** | Exact answers, shared with the assistant. |
+| **Radio** | Internet radio with favorites. Search stations by name, genre or country. |
 | **Themes** | Frutiger Aero, Frutiger Eco, Dark Aero, Technozen and DORFic. |
 
 ## Private by design
