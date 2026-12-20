@@ -10,6 +10,8 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
 ### Added
 
 - A desktop. Chat, Search, Calendar, Notes, Newsstand, Calculator and Account
