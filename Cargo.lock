@@ -3600,7 +3600,7 @@ dependencies = [
 
 [[package]]
 name = "terrarium"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "actix-files",
  "actix-web",

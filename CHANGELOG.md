@@ -10,6 +10,8 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-20
+
 ### Fixed
 
 - High processor and graphics use while Terrarium was on screen. The clouds
