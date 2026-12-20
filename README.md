@@ -29,14 +29,14 @@ It looks like the Y2K future we were promised, with Frutiger Aero glass, blue
 skies and green leaves. And everything runs on your own machine.
 
 <p align="center">
-  <img src="docs/screenshots/chat.png" alt="Terrarium's chat: the assistant searches Rob's notes, reads his garden plan, checks his calendar and suggests a free evening" width="800">
+  <img src="docs/screenshots/chat.jpg" alt="Terrarium's desktop: in a chat window, the assistant checks the calendar and reads a garden plan from the notes. A clock, a calendar and a to-do list sit beside it, above the taskbar" width="800">
 </p>
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/screenshots/calendar.png" alt="The calendar for December, with the day's events in a side panel"></td>
-    <td width="33%"><img src="docs/screenshots/notes.png" alt="A Markdown note with a checklist, next to the list of notes"></td>
-    <td width="33%"><img src="docs/screenshots/chat-dark-aero.png" alt="The chat in the Dark Aero theme"></td>
+    <td width="33%"><img src="docs/screenshots/calendar.jpg" alt="The Calendar window, with the day's events in a side panel"></td>
+    <td width="33%"><img src="docs/screenshots/notes.jpg" alt="The Notes window: a Markdown note with a checklist, next to the list of notes"></td>
+    <td width="33%"><img src="docs/screenshots/chat-dark-aero.jpg" alt="The desktop in the Dark Aero theme"></td>
   </tr>
   <tr>
     <td align="center">Calendar</td>
