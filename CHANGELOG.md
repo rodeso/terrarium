@@ -10,6 +10,8 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-20
+
 ### Changed
 
 - Phones are back to one app at a time, with tabs along the top, instead of
