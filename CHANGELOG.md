@@ -10,6 +10,8 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-22
+
 ### Added
 
 - Messages: chats with other people on the same Terrarium, one to one or in
