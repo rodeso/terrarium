@@ -5,6 +5,7 @@
 use crate::auth::{JoinPage, LoginPage, RecoverPage, SetupPage};
 use crate::chat::Chat;
 use crate::desktop::{Changes, DesktopPage, DialogWindow};
+use crate::messenger::Messenger;
 use crate::radio::{Radio, RadioPlayer};
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
@@ -62,6 +63,7 @@ pub fn App() -> impl IntoView {
     // App-level so a streaming reply survives closing the chat window.
     provide_context(Chat::new(changes));
     provide_context(Radio::new());
+    provide_context(Messenger::new());
 
     view! {
         <Stylesheet id="leptos" href="/pkg/terrarium.css" />
@@ -80,6 +82,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/") view=DesktopPage />
                 // Addresses that open one app's window (see `desktop.rs`).
                 <Route path=path!("/chat") view=DesktopPage />
+                <Route path=path!("/messages") view=DesktopPage />
+                <Route path=path!("/messages/:id") view=DesktopPage />
                 <Route path=path!("/search") view=DesktopPage />
                 <Route path=path!("/notes") view=DesktopPage />
                 <Route path=path!("/notes/:id") view=DesktopPage />

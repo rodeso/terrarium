@@ -547,7 +547,14 @@ impl Accounts {
         token
     }
 
-    fn session_user(&self, token: &[u8]) -> Option<User> {
+    /// Whether the session a user came with is still going, without
+    /// counting as activity.
+    pub fn is_session(&self, user: &User) -> bool {
+        self.sessions.lock().unwrap().get(&user.session).is_some_and(|s| s.last_seen.elapsed() < IDLE_TIMEOUT)
+    }
+
+    /// `active`: count this as activity, which keeps the session going.
+    fn session_user(&self, token: &[u8], active: bool) -> Option<User> {
         let hash = hash_token(token);
         let mut sessions = self.sessions.lock().unwrap();
         let session = sessions.get_mut(&hash)?;
@@ -555,7 +562,9 @@ impl Accounts {
             sessions.remove(&hash);
             return None;
         }
-        session.last_seen = Instant::now();
+        if active {
+            session.last_seen = Instant::now();
+        }
         Some(User {
             id: session.user_id,
             username: session.username.clone(),
@@ -582,7 +591,7 @@ impl Accounts {
         let mut jar = CookieJar::default();
         jar.session(&token, secure);
         jar.device(&device.id, &secret, secure);
-        Some((self.session_user(&token)?, jar))
+        Some((self.session_user(&token, true)?, jar))
     }
 
     /// Ends this session and forgets this device, so the password is needed
@@ -706,7 +715,7 @@ fn write_private(path: &PathBuf, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// "Safari on macOS", "Firefox on Windows"… for the list of devices.
-fn device_label(user_agent: &str) -> String {
+pub fn device_label(user_agent: &str) -> String {
     let ua = user_agent.to_lowercase();
     let browser = if ua.contains("edg/") {
         "Edge"
@@ -782,6 +791,15 @@ fn is_public(path: &str) -> bool {
         || (path.rfind('/') == Some(0) && path.contains('.'))
 }
 
+/// Whether a request came from Terrarium's own pages. Browsers always say
+/// where a WebSocket comes from, so for those it's `required`.
+pub fn same_origin(req: &HttpRequest, required: bool) -> bool {
+    match req.headers().get(header::ORIGIN).map(|o| o.to_str().unwrap_or("")) {
+        Some(origin) => origin == format!("{}://{}", req.connection_info().scheme(), req.connection_info().host()),
+        None => !required,
+    }
+}
+
 /// In front of every request: rejects requests sent from other sites,
 /// finds the session (or restores one from a remembered device), and sends
 /// anyone not signed in to the login page.
@@ -794,15 +812,13 @@ pub async fn gate(req: ServiceRequest, next: Next<impl MessageBody + 'static>) -
     // Browsers say where a request came from; anything changing data must
     // come from Terrarium's own pages.
     if !matches!(*req.method(), actix_web::http::Method::GET | actix_web::http::Method::HEAD) {
-        let origin = req.headers().get(header::ORIGIN).and_then(|o| o.to_str().ok()).map(str::to_string);
-        let own = format!("{}://{}", req.connection_info().scheme(), req.connection_info().host());
-        if origin.is_some_and(|o| o != own) {
+        if !same_origin(req.request(), false) {
             return Ok(req.into_response(HttpResponse::Forbidden().body("Requests from other sites aren't allowed.")));
         }
     }
 
     let mut jar = None;
-    let mut user = req.cookie(SESSION_COOKIE).and_then(|c| vault::unb64(c.value())).and_then(|t| accounts.session_user(&t));
+    let mut user = req.cookie(SESSION_COOKIE).and_then(|c| vault::unb64(c.value())).and_then(|t| accounts.session_user(&t, !path.starts_with("/api/background/")));
     if user.is_none()
         && let Some(cookie) = req.cookie(DEVICE_COOKIE)
     {
@@ -947,7 +963,7 @@ mod tests {
             let accounts = Accounts::for_tests();
             let (upload, unlock) = register("correct horse battery", async |r| accounts.setup_start("Rodri", &r)).await;
             let (id, name, key, _) = accounts.setup_finish(&db, "Rodri", &upload, &unlock).await.unwrap();
-            let admin = accounts.session_user(&accounts.new_session(id, name, key.clone(), None)).unwrap();
+            let admin = accounts.session_user(&accounts.new_session(id, name, key.clone(), None), true).unwrap();
             assert!(accounts.is_admin(&db, &admin).await.unwrap());
 
             // Inviting needs the password again.
@@ -966,7 +982,7 @@ mod tests {
             // Ana signs in with her own password; she can't invite or remove anyone.
             let (row, k) = login(&accounts, &db, "ana", "ana's long password").await.unwrap();
             assert_eq!((row.id, row.admin, k.bytes()), (ana_id, false, ana_key.bytes()));
-            let ana = accounts.session_user(&accounts.new_session(ana_id, "Ana".into(), k, None)).unwrap();
+            let ana = accounts.session_user(&accounts.new_session(ana_id, "Ana".into(), k, None), true).unwrap();
             accounts.sessions.lock().unwrap().get_mut(&ana.session).unwrap().elevated_until = Some(Instant::now() + ELEVATION);
             assert!(accounts.create_invite(&db, &ana).await.is_err());
             assert!(accounts.remove_member(&db, &ana, id).await.is_err());

@@ -29,6 +29,7 @@ web-sys = { version = "0.3", features = [
     "Blob",
     "Clipboard",
     "DataTransfer",
+    "Document",
     "DomException",
     "DragEvent",
     "Element",
@@ -42,6 +43,13 @@ web-sys = { version = "0.3", features = [
     "HtmlInputElement",
     "HtmlMediaElement",
     "HtmlTextAreaElement",
+    "IdbDatabase",
+    "IdbFactory",
+    "IdbObjectStore",
+    "IdbOpenDbRequest",
+    "IdbRequest",
+    "IdbTransaction",
+    "IdbTransactionMode",
     "KeyboardEvent",
     "Location",
     "MediaQueryList",
@@ -50,12 +58,14 @@ web-sys = { version = "0.3", features = [
     "Node",
     "PointerEvent",
     "Storage",
+    "WebSocket",
     "Window",
 ] }
 console_error_panic_hook = { version = "0.1", optional = true }
 
 # Server-only
 actix-files = { version = "0.6", optional = true }
+actix-ws = { version = "0.3", optional = true }
 actix-web = { version = "4.19.0", optional = true, features = ["macros"] }
 leptos_actix = { version = "0.8", optional = true }
 ammonia = { version = "4.2.4", optional = true }
@@ -65,7 +75,6 @@ rusqlite = { version = "0.41.1", optional = true, features = ["bundled"] }
 reqwest = { version = "0.13.5", optional = true, features = ["json", "stream"] }
 tokio = { version = "1.54.1", optional = true, features = ["full"] }
 unicode-segmentation = "1"
-chacha20poly1305 = { version = "0.10", optional = true }
 
 # Accounts: OPAQUE login runs in the browser and on the server.
 opaque-ke = { version = "4.0.1", features = ["argon2"] }
@@ -74,6 +83,15 @@ sha2 = "0.10"
 rand_core = { version = "0.6", features = ["getrandom"] }
 # Browser randomness comes from crypto.getRandomValues.
 getrandom = { version = "0.2", features = ["js"] }
+chacha20poly1305 = "0.10"
+
+# Messages: end-to-end encryption with MLS (RFC 9420), run by the browser.
+# The server only needs the types, but tests run both sides natively.
+openmls = { version = "0.10", features = ["js"] }
+openmls_rust_crypto = "0.7"
+openmls_basic_credential = "0.7"
+openmls_traits = "0.7"
+ed25519-dalek = "3"
 
 [features]
 hydrate = [
@@ -86,6 +104,7 @@ ssr = [
     "leptos_router/ssr",
     "dep:actix-files",
     "dep:actix-web",
+    "dep:actix-ws",
     "dep:leptos_actix",
     "dep:reqwest",
     "dep:rusqlite",
@@ -93,7 +112,6 @@ ssr = [
     "dep:chrono",
     "dep:feed-rs",
     "dep:tokio",
-    "dep:chacha20poly1305",
 ]
 
 [profile.wasm-release]

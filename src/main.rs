@@ -33,6 +33,7 @@ async fn main() -> std::io::Result<()> {
             // file plus JSON escaping.
             .app_data(web::PayloadConfig::new(MAX_UPLOAD_BYTES * 2 + 64 * 1024))
             .service(Files::new("/pkg", format!("{site_root}/pkg")))
+            .route("/api/background/live", web::get().to(terrarium::relay::live))
             .leptos_routes(routes, {
                 let leptos_options = leptos_options.clone();
                 move || shell(leptos_options.clone())

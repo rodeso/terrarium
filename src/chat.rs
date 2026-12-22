@@ -383,6 +383,7 @@ async fn stream_reply(
 pub fn error_text(e: ServerFnError) -> String {
     match e {
         ServerFnError::ServerError(msg) => msg,
+        ServerFnError::Request(_) => "Couldn't reach Terrarium. Check that it's running and that you're connected.".into(),
         other => other.to_string(),
     }
 }
@@ -637,7 +638,7 @@ fn ToolChip(tool: ToolUse) -> impl IntoView {
 }
 
 /// Plain text with each emoji wrapped in `<span class="emoji">`.
-fn text_with_emoji(s: &str) -> impl IntoView + use<> {
+pub(crate) fn text_with_emoji(s: &str) -> impl IntoView + use<> {
     emoji::segments(s)
         .into_iter()
         .map(|seg| match seg {
@@ -789,7 +790,7 @@ fn Composer() -> impl IntoView {
 
 /// Copy buttons inside rendered code blocks (their HTML comes from the
 /// markdown renderer, so they're handled by delegation here).
-fn on_thread_click(ev: leptos::ev::MouseEvent) {
+pub(crate) fn on_thread_click(ev: leptos::ev::MouseEvent) {
     let Some(target) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else {
         return;
     };
@@ -861,12 +862,14 @@ async fn read_text_file(file: web_sys::File) -> Result<PendingFile, String> {
     Ok(PendingFile { name, size, content })
 }
 
-fn autosize(textarea: NodeRef<html::Textarea>) {
+pub(crate) fn autosize(textarea: NodeRef<html::Textarea>) {
     request_animation_frame(move || {
         if let Some(el) = textarea.get_untracked() {
             let _ = el.set_attribute("style", "height:auto");
             let height = el.scroll_height().min(200);
-            let _ = el.set_attribute("style", &format!("height:{height}px"));
+            // Sizes are rounded, which would show a scrollbar for nothing.
+            let overflow = if height < 200 { "hidden" } else { "auto" };
+            let _ = el.set_attribute("style", &format!("height:{height}px;overflow-y:{overflow}"));
         }
     });
 }
@@ -892,7 +895,7 @@ fn focus_if_free(textarea: NodeRef<html::Textarea>) {
 
 /// Keeps the newest message in view. Without `force`, only scrolls if the
 /// reader is already near the bottom, so scrolling up to read isn't hijacked.
-fn scroll_to_bottom(scroller: NodeRef<html::Div>, force: bool) {
+pub(crate) fn scroll_to_bottom(scroller: NodeRef<html::Div>, force: bool) {
     let Some(el) = scroller.get_untracked() else { return };
     let near_bottom = el.scroll_height() - el.scroll_top() - el.client_height() < 150;
     if force || near_bottom {

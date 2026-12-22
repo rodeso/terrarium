@@ -8,7 +8,7 @@ For a quick overview, see the [README](README.md).
 A personal productivity app that runs entirely on your own machine: a chat
 assistant powered by a local [Ollama](https://ollama.com) model, plus web
 search, a calendar, notes, a news reader and a calculator that the assistant
-can use, and a radio.
+can use, a radio, and encrypted messages between the people who have an account.
 
 Written in Rust with [Leptos](https://leptos.dev) (server-rendered, hydrated
 in the browser) and [Actix Web](https://actix.rs). Data is kept in a local
@@ -45,6 +45,10 @@ your internet address, as any site you visit does.
 
   Each tool call is shown in the reply, with a link to the note, article, day
   or search results it used.
+- **Messages.** Chats and groups with other people who have an account on the
+  same Terrarium, encrypted end to end. Start one with **New chat** and their
+  exact username. The assistant can answer in a chat if everyone in it agrees.
+  See [Messages](#messages).
 - **Search.** Web search through a SearXNG instance on your own machine, with no
   account and no tracking cookies.
 - **Calendar.** Month view with timed and all-day events.
@@ -277,6 +281,61 @@ by you) is the server's OPAQUE key. If it's lost, passwords stop working, but
 the recovery key still gets you in and sets a new password. Keep it with your
 database backups. Set `TERRARIUM_KEY_FILE` to keep it somewhere else.
 
+## Messages
+
+Messages between people are encrypted in the browser with
+[MLS](https://www.rfc-editor.org/rfc/rfc9420), the standard for encrypted group
+chats, through [OpenMLS](https://github.com/openmls/openmls). The server only
+stores and passes on what it can't open.
+
+**Keys.** Each browser has its own keys, kept in that browser, sealed. A
+separate messages key, wrapped with a key made from your password that never
+reaches the server, seals your history, so any browser you sign in with can
+show it. That key stays in the browser's storage until you lock Terrarium or
+its sign-in page is shown. Keys change as people come and go: someone who joins can't
+read what was said before, and someone who leaves can't read what comes after.
+
+**Recovery key.** It brings back your notes, calendar and chats with the
+assistant, but not your history in Messages, which is deleted. The people you
+chat with are told your safety code changed.
+
+**Safety codes.** Under **Details**, each person has a code that both of you
+see. If it's the same on both sides, compared in person or on a call, nobody
+sits between you. Terrarium warns you when someone's code changes.
+
+**A new browser** joins your chats as soon as someone in them, or another
+browser of yours, has Terrarium open. Until then it can show your history but
+not send.
+
+**The assistant** is off in every chat until each person in it has agreed, and
+turns off when someone new joins or anyone changes their mind. This is recorded
+in the encrypted group itself, so the server can't fake it. When someone uses
+**Ask assistant**, their browser sends recent messages, only ones written while
+everyone agreed, through the server to the model that person uses, which can be
+a cloud model. The server doesn't store them, but for that moment they aren't
+end-to-end encrypted. The answer is posted in the chat, encrypted.
+
+**Blocking and reporting.** Someone you block can't write to you or add you to
+groups, and what they write in groups you share is hidden. A report goes to the
+admin, who can read it, along with the messages you choose to include.
+
+**What the server still knows:** who is in which chat, who sent something, when
+and roughly how much, who you've blocked, and reports. Not group names, or what
+anyone wrote.
+
+**What to keep in mind**
+
+- The server also delivers the page that does the encrypting. Whoever runs it
+  could change that page to read your messages, so chat on a Terrarium whose
+  owner you trust.
+- Someone in a group with a tampered browser could break that group for
+  everyone. They can't read or fake others' messages by it; start a new group
+  without them.
+- If everyone in a chat has lost their browser data, nobody can let anyone back
+  in. For a chat between two, use **Start a fresh chat**.
+- The encryption code uses an established library, but Terrarium's use of it
+  hasn't been reviewed by an outside expert.
+
 ## Project layout
 
 ```
@@ -295,6 +354,12 @@ src/
   notes.rs       Notes app and note search/ranking
   news.rs        Newsstand app
   feeds.rs       feed fetching, parsing and sanitizing (server only)
+  messages.rs    Messages app
+  messenger.rs   Messages in the browser: keys, storage, live updates
+  engine.rs      keeps a browser's chats in step with the server and each other
+  e2ee.rs        end-to-end encryption with MLS, and the rules for groups
+  messaging.rs   what browser and server exchange for Messages
+  relay.rs       stores and passes on encrypted messages (server only)
   search.rs      Search app and its server function
   websearch.rs   SearXNG client and result formatting for the model (server only)
   calculator.rs  Calculator app
@@ -304,7 +369,7 @@ src/
   db.rs          SQLite storage, migrations and per-user encryption (server only)
   auth.rs        sign-in, setup, recovery and Account pages, OPAQUE in the browser
   accounts.rs    OPAQUE server side, sessions, devices, sign-in gate (server only)
-  vault.rs       encryption keys, sealing and recovery key format (server only)
+  vault.rs       encryption keys, sealing and recovery key format
   dates.rs       calendar date arithmetic
   markdown.rs    safe Markdown rendering for model replies
   emoji.rs       emoji detection and wrapping
@@ -377,7 +442,8 @@ everyone. The version link at the bottom of the Start menu points to the source.
 
 - The server listens on localhost only. Accounts exist, but there's no
   HTTPS or network hardening yet, so keep it that way.
-- Each account has one conversation, shared by all its browser tabs.
+- Each account has one conversation with the assistant, shared by all its
+  browser tabs. Messages can have as many chats as you like.
 - Attachments are pasted whole into the prompt. Files larger than the context
   window (about 30 KB of text at the default 8192 tokens) get cut short by
   Ollama.

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs>
+<linearGradient id="green" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b6f58e"/><stop offset=".5" stop-color="#4cc437"/><stop offset="1" stop-color="#1f8a1d"/></linearGradient>
+<linearGradient id="white" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe3f5"/></linearGradient>
+<linearGradient id="shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient></defs>
+<path d="M12 5h30a9 9 0 0 1 9 9v13a9 9 0 0 1-9 9H25L13 46.500V36h-1a9 9 0 0 1-9-9V14a9 9 0 0 1 9-9Z" fill="url(#green)" stroke="#17691a" stroke-width="1.700" stroke-linejoin="round"/>
+<path d="M12.500 7.500h29a6.500 6.500 0 0 1 6.500 6.500v4.500c-14 3.500-28 3.500-42 0V14a6.500 6.500 0 0 1 6.500-6.500Z" fill="url(#shine)"/>
+<path d="M31 24h21a9 9 0 0 1 9 9v9.500a9 9 0 0 1-9 9h-.5V60L41 51.500H31a9 9 0 0 1-9-9V33a9 9 0 0 1 9-9Z" fill="url(#white)" stroke="#3f7197" stroke-width="1.700" stroke-linejoin="round"/>
+<circle cx="32.500" cy="38" r="3" fill="#2e86c4"/><circle cx="41.500" cy="38" r="3" fill="#2e86c4"/><circle cx="50.500" cy="38" r="3" fill="#2e86c4"/></svg>

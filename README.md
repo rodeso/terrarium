@@ -52,6 +52,7 @@ skies and green leaves. And everything runs on your own machine.
 | **Desktop** | Apps open in windows you can move, resize and snap, with a taskbar, a Start menu and a clock, calendar, to-do list and radio on the desktop. |
 | **Chat** | Streams replies from a local [Ollama](https://ollama.com) model, or from a cloud model (OpenAI-compatible or Anthropic) with your own API key, with Markdown, code blocks, file attachments and an optional Think mode. |
 | **Tools** | The assistant can calculate, search and write notes, read the news, check and add calendar events, and search the web. Every step shows in the reply, with a link to what it used. |
+| **Messages** | Chats and groups with other people on your Terrarium, encrypted end to end. The assistant can join in if everyone agrees. |
 | **Search** | Web search through your own [SearXNG](https://docs.searxng.org), with no account and no tracking cookies. |
 | **Calendar** | Month view with timed and all-day events. |
 | **Notes** | Markdown notes with autosave, search and pinning. |
@@ -69,6 +70,9 @@ skies and green leaves. And everything runs on your own machine.
 - **Encrypted at rest.** Notes, events, to-dos, chats and calculations are
   encrypted with XChaCha20-Poly1305, using a key only your password or recovery key
   unlocks.
+- **Messages only you can read.** Chats with other people are encrypted end to
+  end, with keys that stay in your browsers. The assistant reads a chat only
+  if everyone in it agrees.
 - **Your password stays yours.** Sign-in uses
   [OPAQUE](https://www.rfc-editor.org/rfc/rfc9807), so the server never sees
   it. A recovery key gets you back in if you forget it.
@@ -113,7 +117,7 @@ Running without Docker, settings, backups and development are all in the
 - [x] Chat with tools, notes, calendar, news, calculator and web search
 - [x] Accounts with OPAQUE sign-in and encrypted storage
 - [x] A desktop with windows and gadgets
-- [ ] Messages and group chats, encrypted end to end. The assistant reads a
+- [x] Messages and group chats, encrypted end to end. The assistant reads a
       conversation only if everyone in it agrees
 - [ ] Safe access from other devices on your network
 - [ ] Desktop app
@@ -125,6 +129,7 @@ Running without Docker, settings, backups and development are all in the
 [Actix Web](https://actix.rs) ·
 [SQLite](https://sqlite.org) ·
 [opaque-ke](https://github.com/facebook/opaque-ke) ·
+[OpenMLS](https://github.com/openmls/openmls) ·
 [Ollama](https://ollama.com) ·
 [SearXNG](https://docs.searxng.org)
 

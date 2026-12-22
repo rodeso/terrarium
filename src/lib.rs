@@ -9,15 +9,21 @@ pub mod calculator;
 pub mod chat;
 pub mod dates;
 pub mod desktop;
+pub mod e2ee;
 pub mod emoji;
+pub mod engine;
 pub mod gadgets;
 pub mod markdown;
+pub mod messages;
+pub mod messaging;
+pub mod messenger;
 pub mod models;
 pub mod news;
 pub mod notes;
 pub mod radio;
 pub mod search;
 pub mod todos;
+pub mod vault;
 
 #[cfg(feature = "ssr")]
 pub mod accounts;
@@ -28,11 +34,11 @@ pub mod feeds;
 #[cfg(feature = "ssr")]
 pub mod providers;
 #[cfg(feature = "ssr")]
+pub mod relay;
+#[cfg(feature = "ssr")]
 pub mod server;
 #[cfg(feature = "ssr")]
 pub mod stations;
-#[cfg(feature = "ssr")]
-pub mod vault;
 #[cfg(feature = "ssr")]
 pub mod websearch;
 

@@ -10,6 +10,25 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Added
+
+- Messages: chats with other people on the same Terrarium, one to one or in
+  groups of up to 50. They're encrypted end to end with MLS (RFC 9420), so the
+  server only passes sealed messages along. Messages arrive live, unread
+  counts show on the Messages icon, and every browser you sign in with gets
+  your history.
+- The assistant can answer in a chat, if everyone in it agrees. It's off until
+  then, reads only what was written while everyone agreed, and anyone can turn
+  it off.
+- Safety codes to compare, and a warning when someone's changes.
+- Blocking people, and reporting them to the admin.
+
+### Changed
+
+- Using the recovery key deletes your history in Messages, since only your old
+  password could open it. Notes, events and chats with the assistant come back
+  as before.
+
 ## [0.7.1] - 2026-12-20
 
 ### Fixed

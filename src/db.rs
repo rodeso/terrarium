@@ -178,6 +178,100 @@ const MIGRATIONS: &[&str] = &[
         sealed     BLOB    NOT NULL
     );
     CREATE INDEX stations_by_user ON stations (user_id, id);",
+    // Messages (see `relay.rs`). Everything in `wrapped`, `body`, `welcome`
+    // and `sealed` was encrypted in a browser; the server has no key to it.
+    "CREATE TABLE msg_keys (
+        user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+        key_id  TEXT NOT NULL,
+        wrapped BLOB NOT NULL
+    );
+    CREATE TABLE msg_devices (
+        id         TEXT    PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        label      TEXT    NOT NULL,
+        created_ms INTEGER NOT NULL,
+        seen_ms    INTEGER NOT NULL
+    );
+    CREATE INDEX msg_devices_by_user ON msg_devices (user_id);
+    CREATE TABLE msg_packages (
+        id          INTEGER PRIMARY KEY,
+        device_id   TEXT    NOT NULL REFERENCES msg_devices (id) ON DELETE CASCADE,
+        body        BLOB    NOT NULL,
+        last_resort INTEGER NOT NULL,
+        created_ms  INTEGER NOT NULL
+    );
+    CREATE INDEX msg_packages_by_device ON msg_packages (device_id, last_resort, id);
+    CREATE TABLE msg_chats (
+        id         TEXT    PRIMARY KEY,
+        kind       TEXT    NOT NULL,
+        created_ms INTEGER NOT NULL,
+        epoch      INTEGER NOT NULL DEFAULT 0,
+        last_seq   INTEGER NOT NULL DEFAULT 0,
+        closed     INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE msg_members (
+        chat_id    TEXT    NOT NULL REFERENCES msg_chats (id) ON DELETE CASCADE,
+        user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        joined_seq INTEGER NOT NULL,
+        read_seq   INTEGER NOT NULL,
+        left       INTEGER NOT NULL DEFAULT 0,
+        hidden     INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (chat_id, user_id)
+    );
+    CREATE INDEX msg_members_by_user ON msg_members (user_id);
+    CREATE TABLE msg_group (
+        chat_id     TEXT    NOT NULL REFERENCES msg_chats (id) ON DELETE CASCADE,
+        device_id   TEXT    NOT NULL,
+        user_id     INTEGER NOT NULL,
+        joined_seq  INTEGER NOT NULL,
+        seen_seq    INTEGER NOT NULL,
+        welcome     BLOB,
+        rejoin      INTEGER NOT NULL DEFAULT 0,
+        removed_seq INTEGER,
+        PRIMARY KEY (chat_id, device_id)
+    );
+    CREATE TABLE msg_log (
+        chat_id   TEXT    NOT NULL REFERENCES msg_chats (id) ON DELETE CASCADE,
+        seq       INTEGER NOT NULL,
+        at_ms     INTEGER NOT NULL,
+        is_commit INTEGER NOT NULL,
+        user_id   INTEGER NOT NULL,
+        device_id TEXT    NOT NULL,
+        uid       TEXT    NOT NULL,
+        epoch     INTEGER NOT NULL,
+        body      BLOB    NOT NULL,
+        gone      TEXT    NOT NULL DEFAULT '[]',
+        PRIMARY KEY (chat_id, seq),
+        UNIQUE (chat_id, uid)
+    );
+    CREATE TABLE msg_history (
+        user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        chat_id TEXT    NOT NULL REFERENCES msg_chats (id) ON DELETE CASCADE,
+        seq     INTEGER NOT NULL,
+        at_ms   INTEGER NOT NULL,
+        message INTEGER NOT NULL,
+        lost    INTEGER NOT NULL DEFAULT 0,
+        sealed  BLOB    NOT NULL,
+        PRIMARY KEY (user_id, chat_id, seq)
+    );
+    CREATE TABLE msg_directory (
+        user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        sealed  BLOB    NOT NULL
+    );
+    CREATE TABLE msg_blocks (
+        user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        blocked_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        PRIMARY KEY (user_id, blocked_id)
+    );
+    CREATE TABLE msg_reports (
+        id          INTEGER PRIMARY KEY,
+        at_ms       INTEGER NOT NULL,
+        reporter_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        about_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        reason      TEXT    NOT NULL,
+        lines       TEXT    NOT NULL
+    );",
 ];
 
 /// Oldest articles beyond this many per feed are dropped after a refresh.
@@ -319,7 +413,7 @@ impl Db {
     }
 
     /// Runs `f` with the connection on a blocking-friendly thread.
-    async fn run<T: Send + 'static>(
+    pub(crate) async fn run<T: Send + 'static>(
         &self,
         f: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
     ) -> Result<T, String> {

@@ -1,4 +1,6 @@
-//! Server-only: encryption of user data at rest.
+//! Encryption of user data at rest. The server uses it for each account's
+//! data; the browser uses the same sealing for its message keys and history
+//! (see `e2ee.rs`).
 //!
 //! Each account has a random 256-bit data key. Notes, calendar events, chat
 //! history and calculations are sealed with it (XChaCha20-Poly1305). The

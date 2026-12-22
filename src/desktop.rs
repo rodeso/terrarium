@@ -17,6 +17,8 @@ use crate::calendar::{CalendarPage, today};
 use crate::chat::{Chat, ChatPage};
 use crate::dates::Date;
 use crate::gadgets::{Gadget, GadgetKind, Gadgets, SavedSpot};
+use crate::messages::{Count, MessagesPage};
+use crate::messenger::Messenger;
 use crate::news::NewsPage;
 use crate::notes::NotesPage;
 use crate::radio::RadioPage;
@@ -46,6 +48,7 @@ const LAYOUT_KEY: &str = "desktop";
 #[serde(rename_all = "lowercase")]
 pub enum AppId {
     Chat,
+    Messages,
     Search,
     Calendar,
     Notes,
@@ -58,8 +61,9 @@ pub enum AppId {
 
 /// To add an app: add it here, in [`AppId::about`] and [`AppPage`], and add
 /// its addresses to the routes in `app.rs`.
-const APPS: [AppId; 9] = [
+const APPS: [AppId; 10] = [
     AppId::Chat,
+    AppId::Messages,
     AppId::Search,
     AppId::Calendar,
     AppId::Notes,
@@ -85,6 +89,7 @@ impl AppId {
     fn about(self) -> About {
         let (label, path, icon, size, min) = match self {
             AppId::Chat => ("Chat", "/chat", "icon-chat", (820.0, 620.0), (340.0, 340.0)),
+            AppId::Messages => ("Messages", "/messages", "icon-messages", (820.0, 600.0), (340.0, 360.0)),
             AppId::Search => ("Search", "/search", "icon-search", (760.0, 600.0), (340.0, 280.0)),
             AppId::Calendar => ("Calendar", "/calendar", "icon-calendar", (960.0, 620.0), (340.0, 380.0)),
             AppId::Notes => ("Notes", "/notes", "icon-notes", (860.0, 580.0), (340.0, 300.0)),
@@ -322,6 +327,10 @@ impl Desktop {
             today: Memo::new(move |_| clock.with(|c| c.as_ref().map(|c| c.today))),
             username: RwSignal::new(None),
         }
+    }
+
+    pub fn is_focused(&self, app: AppId) -> bool {
+        self.focused.get() == Some(app) && self.win(app).visible()
     }
 
     fn win(&self, app: AppId) -> Win {
@@ -601,8 +610,11 @@ pub fn DesktopPage() -> impl IntoView {
     provide_context(desktop);
     provide_context(Todos::new());
     let chat = expect_context::<Chat>();
+    let messenger = expect_context::<Messenger>();
 
     Effect::new(move |_| untrack(|| desktop.start()));
+    // Messages arrive whether or not their window is open.
+    Effect::new(move |_| messenger.start());
     // Saves the layout whenever it changes, but not during a drag.
     Effect::new(move |_| {
         if !desktop.ready.get() || desktop.dragging.get() {
@@ -676,9 +688,15 @@ pub fn DesktopPage() -> impl IntoView {
         }
     };
 
-    let title = move || match desktop.focused.get() {
-        Some(app) => format!("{} · Terrarium", desktop.win(app).title()),
-        None => "Terrarium".to_string(),
+    let title = move || {
+        let unread = match messenger.unread() {
+            0 => String::new(),
+            n => format!("({n}) "),
+        };
+        match desktop.focused.get() {
+            Some(app) => format!("{unread}{} · Terrarium", desktop.win(app).title()),
+            None => format!("{unread}Terrarium"),
+        }
     };
 
     view! {
@@ -740,7 +758,7 @@ fn DesktopIcons() -> impl IntoView {
                             }
                             on:dblclick=move |_| desktop.launch(app)
                         >
-                            <span class="icon-frame" aria-hidden="true"><span class=format!("nav-icon {}", about.icon)></span></span>
+                            <span class="icon-frame"><span class=format!("nav-icon {}", about.icon) aria-hidden="true"></span><Unread app /></span>
                             <span class="desktop-icon-label">{about.label}</span>
                         </button>
                     }
@@ -750,10 +768,19 @@ fn DesktopIcons() -> impl IntoView {
     }
 }
 
+/// How many messages are unread, on the Messages icon.
+#[component]
+fn Unread(app: AppId) -> impl IntoView {
+    let messenger = expect_context::<Messenger>();
+    let count = Memo::new(move |_| if app == AppId::Messages { messenger.unread() } else { 0 });
+    move || (count.get() > 0).then(|| view! { <Count n=count.get() /> })
+}
+
 #[component]
 fn AppPage(app: AppId) -> impl IntoView {
     match app {
         AppId::Chat => view! { <ChatPage /> }.into_any(),
+        AppId::Messages => view! { <MessagesPage /> }.into_any(),
         AppId::Search => view! { <SearchPage /> }.into_any(),
         AppId::Calendar => view! { <CalendarPage /> }.into_any(),
         AppId::Notes => view! { <NotesPage /> }.into_any(),
@@ -969,6 +996,7 @@ fn PhoneBar() -> impl IntoView {
                         view! {
                             <a class="phone-tab" href=about.path aria-label=about.label aria-current=move || current(app)>
                                 <span class=format!("nav-icon {}", about.icon) aria-hidden="true"></span>
+                                <Unread app />
                                 <span class="phone-tab-label">{about.label}</span>
                             </a>
                         }
@@ -1055,6 +1083,7 @@ fn Taskbar() -> impl IntoView {
                                 on:click=move |_| desktop.taskbar_click(app)
                             >
                                 <span class=format!("nav-icon {}", about.icon) aria-hidden="true"></span>
+                                <Unread app />
                             </button>
                         }
                     })

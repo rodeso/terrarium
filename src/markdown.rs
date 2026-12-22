@@ -8,6 +8,16 @@ use crate::emoji;
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
 
 pub fn render(src: &str) -> String {
+    render_with(src, true)
+}
+
+/// For text another person's browser sent: images become their description,
+/// since loading one would tell its server who is reading.
+pub fn render_from_others(src: &str) -> String {
+    render_with(src, false)
+}
+
+fn render_with(src: &str, images: bool) -> String {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_STRIKETHROUGH);
     options.insert(Options::ENABLE_TABLES);
@@ -52,6 +62,7 @@ pub fn render(src: &str) -> String {
             title,
             id,
         }),
+        Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) if !images => Event::Text(CowStr::from("")),
         Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
             in_image = true;
             Event::Start(Tag::Image { link_type, dest_url: safe_url(dest_url), title, id })
@@ -87,7 +98,13 @@ fn escape(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::render;
+    use super::{render, render_from_others};
+
+    #[test]
+    fn images_from_others_are_not_loaded() {
+        let out = render_from_others("Look: ![a cat](https://example.com/cat.png) and [this](https://example.com)");
+        assert!(!out.contains("<img") && out.contains("a cat") && out.contains("href=\"https://example.com\""), "{out}");
+    }
 
     #[test]
     fn escapes_raw_html() {

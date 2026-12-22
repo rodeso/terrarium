@@ -12,6 +12,10 @@
 
 use crate::calculator::format_time;
 use crate::chat::error_text;
+use crate::e2ee::password_key;
+use crate::messaging::WrappedKey;
+use crate::messenger;
+use crate::vault::Key;
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use leptos::task::spawn_local;
@@ -284,11 +288,19 @@ pub async fn change_password_start(request: Vec<u8>) -> Result<Vec<u8>, ServerFn
 }
 
 #[server(prefix = "/api/account", endpoint = "password_finish", input = Json)]
-pub async fn change_password_finish(upload: Vec<u8>, unlock: Vec<u8>) -> Result<(), ServerFnError> {
+pub async fn change_password_finish(upload: Vec<u8>, unlock: Vec<u8>, messages: Option<WrappedKey>) -> Result<(), ServerFnError> {
     let state = crate::server::state().await?;
     let user = crate::accounts::current_user().await?;
     let req = crate::accounts::request().await?;
+    // The same messages key, wrapped for the new password.
+    let current = state.db.message_key(user.id).await.map_err(ServerFnError::new)?.map(|k| k.id);
+    if current != messages.as_ref().map(|k| k.id.clone()) {
+        return Err(ServerFnError::new("Messages changed in another browser just now. Reload the page and try again."));
+    }
     state.accounts.change_password_finish(&state.db, &user, &upload, &unlock).await.map_err(fail)?;
+    if let Some(key) = messages {
+        state.db.set_message_key(user.id, key, current).await.map_err(ServerFnError::new)?;
+    }
     // Remembered devices were all forgotten, this one included.
     crate::accounts::set_cookies(&crate::accounts::CookieJar::forget_device(crate::accounts::is_secure(&req)));
     Ok(())
@@ -320,7 +332,7 @@ pub async fn sign_out_others() -> Result<(), ServerFnError> {
 // ======================================================================
 
 /// The key sent to the server to unlock the user's data. A second key
-/// derived from the same export key (with another label) will protect
+/// derived from the same export key (`e2ee::password_key`) protects
 /// end-to-end encrypted messages; that one never leaves the browser.
 fn unlock_key(export_key: &[u8]) -> Vec<u8> {
     let mut out = [0u8; 32];
@@ -336,8 +348,9 @@ pub(crate) fn tests_unlock_key(export_key: &[u8]) -> Vec<u8> {
 }
 
 /// Registers `password`. `respond` sends the first message to the server
-/// and returns its answer. Returns (upload, unlock key).
-async fn opaque_register<Fut>(password: &str, respond: impl FnOnce(Vec<u8>) -> Fut) -> Result<(Vec<u8>, Vec<u8>), String>
+/// and returns its answer. Returns (upload, unlock key, the
+/// browser's own key for messages).
+async fn opaque_register<Fut>(password: &str, respond: impl FnOnce(Vec<u8>) -> Fut) -> Result<(Vec<u8>, Vec<u8>, Key), String>
 where
     Fut: std::future::Future<Output = Result<Vec<u8>, ServerFnError>>,
 {
@@ -348,12 +361,12 @@ where
         .state
         .finish(&mut OsRng, password.as_bytes(), response, ClientRegistrationFinishParameters::default())
         .map_err(|_| DAMAGED.to_string())?;
-    Ok((finish.message.serialize().to_vec(), unlock_key(&finish.export_key)))
+    Ok((finish.message.serialize().to_vec(), unlock_key(&finish.export_key), password_key(&finish.export_key)))
 }
 
 /// Runs a login up to its last message. Returns (login id, finalization,
-/// unlock key). A wrong password is detected here, in the browser.
-async fn opaque_login(username: &str, password: &str) -> Result<(String, Vec<u8>, Vec<u8>), String> {
+/// unlock key, the browser's own key for messages). A wrong password is detected here, in the browser.
+pub(crate) async fn opaque_login(username: &str, password: &str) -> Result<(String, Vec<u8>, Vec<u8>, Key), String> {
     let start = ClientLogin::<Suite>::start(&mut OsRng, password.as_bytes()).map_err(|_| DAMAGED.to_string())?;
     let challenge = login_start(username.trim().to_string(), start.message.serialize().to_vec()).await.map_err(error_text)?;
     let response = CredentialResponse::<Suite>::deserialize(&challenge.response).map_err(|_| DAMAGED.to_string())?;
@@ -361,7 +374,7 @@ async fn opaque_login(username: &str, password: &str) -> Result<(String, Vec<u8>
         .state
         .finish(&mut OsRng, password.as_bytes(), response, ClientLoginFinishParameters::default())
         .map_err(|_| WRONG.to_string())?;
-    Ok((challenge.id, finish.message.serialize().to_vec(), unlock_key(&finish.export_key)))
+    Ok((challenge.id, finish.message.serialize().to_vec(), unlock_key(&finish.export_key), password_key(&finish.export_key)))
 }
 
 fn check_new_password(password: &str, confirm: &str) -> Result<(), String> {
@@ -495,6 +508,9 @@ pub fn LoginPage() -> impl IntoView {
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
 
+    // The session is over, however it ended.
+    Effect::new(move |_| messenger::forget_keys());
+
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         if busy.get_untracked() {
@@ -510,8 +526,11 @@ pub fn LoginPage() -> impl IntoView {
         error.set(None);
         spawn_local(async move {
             let result = async {
-                let (id, finalization, unlock) = opaque_login(&name, &pw).await?;
-                login_finish(id, finalization, unlock, keep).await.map_err(error_text)
+                let (id, finalization, unlock, messages) = opaque_login(&name, &pw).await?;
+                login_finish(id, finalization, unlock, keep).await.map_err(error_text)?;
+                // If this fails, Messages asks for the password itself.
+                let _ = messenger::unlock(&messages).await;
+                Ok::<_, String>(())
             }
             .await;
             match result {
@@ -579,8 +598,10 @@ pub fn SetupPage() -> impl IntoView {
         spawn_local(async move {
             let result = async {
                 let name = name.trim().to_string();
-                let (upload, unlock) = opaque_register(&pw, |request| setup_start(name.clone(), request)).await?;
-                setup_finish(name, upload, unlock, keep).await.map_err(error_text)
+                let (upload, unlock, messages) = opaque_register(&pw, |request| setup_start(name.clone(), request)).await?;
+                let key = setup_finish(name, upload, unlock, keep).await.map_err(error_text)?;
+                let _ = messenger::unlock(&messages).await;
+                Ok::<_, String>(key)
             }
             .await;
             busy.set(false);
@@ -663,8 +684,11 @@ pub fn JoinPage() -> impl IntoView {
         spawn_local(async move {
             let result = async {
                 let (invite, name) = (invite.trim().to_string(), name.trim().to_string());
-                let (upload, unlock) = opaque_register(&pw, |request| join_start(invite.clone(), name.clone(), request)).await?;
-                join_finish(invite, name, upload, unlock, keep).await.map_err(error_text)
+                let (upload, unlock, messages) =
+                    opaque_register(&pw, |request| join_start(invite.clone(), name.clone(), request)).await?;
+                let key = join_finish(invite, name, upload, unlock, keep).await.map_err(error_text)?;
+                let _ = messenger::unlock(&messages).await;
+                Ok::<_, String>(key)
             }
             .await;
             busy.set(false);
@@ -733,9 +757,12 @@ pub fn RecoverPage() -> impl IntoView {
         spawn_local(async move {
             let result = async {
                 let name = name.trim().to_string();
-                let (upload, unlock) =
+                let (upload, unlock, messages) =
                     opaque_register(&pw, |request| recover_start(name.clone(), code.clone(), request)).await?;
-                recover_finish(name, code, upload, unlock, keep).await.map_err(error_text)
+                let key = recover_finish(name, code, upload, unlock, keep).await.map_err(error_text)?;
+                // Only the old password could open the old messages key.
+                let _ = messenger::start_over(&messages).await;
+                Ok::<_, String>(key)
             }
             .await;
             busy.set(false);
@@ -760,6 +787,10 @@ pub fn RecoverPage() -> impl IntoView {
                         "Set a new password with the recovery key you saved when you created your account. \
                          Every device will be signed out."
                     </p>
+                    <p class="auth-note">
+                        "Your notes, calendar and chats with the assistant come back. Your history in Messages doesn't: \
+                         only your old password could open it, so it's deleted and Messages starts over."
+                    </p>
                     <form class="auth-form" on:submit=submit>
                         <TextField label="Username" value=username name="username" autocomplete="username" />
                         <TextField label="Recovery key" value=key name="recovery-key" autocomplete="off" />
@@ -782,6 +813,7 @@ pub fn RecoverPage() -> impl IntoView {
 /// Signs out of this device and goes to the login page.
 pub fn lock_now() {
     spawn_local(async move {
+        messenger::forget_keys();
         let _ = lock().await;
         go("/login");
     });
@@ -868,7 +900,8 @@ fn AccountDetails(info: AccountOverview, refresh: Callback<()>, messages: Messag
         }
         confirm_pw.set(String::new());
         act(Box::pin(async move {
-            let (id, finalization, unlock) = opaque_login(&name, &pw).await?;
+            let (id, finalization, unlock, messages) = opaque_login(&name, &pw).await?;
+            let _ = messenger::unlock(&messages).await;
             confirm_password(id, finalization, unlock).await.map_err(error_text)?;
             Ok("Confirmed. You can change these settings for the next 5 minutes.".into())
         }));
@@ -885,8 +918,9 @@ fn AccountDetails(info: AccountOverview, refresh: Callback<()>, messages: Messag
         new_pw.set(String::new());
         new_again.set(String::new());
         act(Box::pin(async move {
-            let (upload, unlock) = opaque_register(&pw, change_password_start).await?;
-            change_password_finish(upload, unlock).await.map_err(error_text)?;
+            let (upload, unlock, messages) = opaque_register(&pw, change_password_start).await?;
+            let messages = messenger::rewrap(&messages).await?;
+            change_password_finish(upload, unlock, messages).await.map_err(error_text)?;
             Ok("Password changed. Other devices were signed out.".into())
         }));
     };
@@ -1008,6 +1042,8 @@ fn AccountDetails(info: AccountOverview, refresh: Callback<()>, messages: Messag
         >
             "Sign out everywhere else"
         </button>
+
+        <crate::messages::MessagesSection admin />
 
         {admin.then(|| view! { <People members invites elevated busy mounted invite act /> })}
     }
