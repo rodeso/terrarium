@@ -10,6 +10,8 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-23
+
 ### Fixed
 
 - After searching messages, the assistant says it couldn't find something
