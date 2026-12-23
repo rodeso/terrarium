@@ -10,6 +10,12 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Fixed
+
+- After searching messages, the assistant says it couldn't find something
+  rather than that nobody wrote it, since it can't see every message. It also
+  no longer guesses a past year for a date like "9 January".
+
 ## [0.9.0] - 2026-12-23
 
 ### Added

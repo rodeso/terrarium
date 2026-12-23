@@ -1669,6 +1669,11 @@ fn describe_found(found: &Found) -> String {
         room -= size;
         out.push_str(&line);
     }
+    out.push_str(
+        "\nThese are only messages written while everyone in a chat allowed searching. There may be others you can't see, \
+         so never say someone didn't write something: say you couldn't find it in the messages you can search. Dates people \
+         mention are relative to when they wrote: a day and month without a year means the next one after that.\n",
+    );
     if found.more {
         out.push_str("\nThere are more. Search again with more specific words, a person or fewer days if you need them.");
     }
