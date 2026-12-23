@@ -10,6 +10,15 @@ that section into a version when you release.
 
 ## [Unreleased]
 
+### Added
+
+- The assistant in the Chat app can search your chats in Messages, if everyone
+  in a chat agrees. This is a separate agreement from the assistant answering
+  in a chat, so nothing agreed to earlier counts for it. The search runs in
+  your browser, finds only what was written while everyone agreed, and what it
+  finds isn't stored. For cloud models it's off until you allow it under
+  **Account → Model**.
+
 ## [0.8.0] - 2026-12-22
 
 ### Added

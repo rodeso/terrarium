@@ -409,6 +409,11 @@ fn notice_text(notice: &Notice, item: &Item, me: i64, group: bool) -> String {
         Notice::Assistant { agreed: false, .. } => format!("{who} turned the assistant off for this chat."),
         Notice::AssistantOff => "The assistant is off until everyone here has agreed.".into(),
         Notice::AssistantOn => "Everyone still here has agreed to the assistant, so it can read messages from here on.".into(),
+        Notice::Search { agreed: true, on: true } => format!("{who} agreed to searching. Everyone has now, so each person's own assistant can search messages from here on."),
+        Notice::Search { agreed: true, on: false } => format!("{who} agreed to searching by each person's own assistant. It stays off until everyone has."),
+        Notice::Search { agreed: false, .. } => format!("{who} turned off searching for this chat."),
+        Notice::SearchOff => "Assistants can't search this chat until everyone here has agreed.".into(),
+        Notice::SearchOn => "Everyone still here has agreed to searching, so each person's own assistant can search messages from here on.".into(),
         Notice::KeyChanged { name } => {
             let whose = if is_me && name.is_empty() { "Your".to_string() } else { format!("{name}'s") };
             format!("{whose} safety code changed. That happens after starting over, but compare the new one if you want to be sure.")
@@ -652,10 +657,11 @@ fn ChatBar(chat: ChatView, details: RwSignal<bool>) -> impl IntoView {
             <a class="aero-btn back-link" href="/messages">"‹ Chats"</a>
             <Avatar name=chat.title.clone() group />
             <div class="chat-bar-text"><h2>{chat.title.clone()}</h2>
-                <span>{chat.assistant_on.then(|| view! { <span class="assistant-narrow">"Assistant on, "</span> })}{under}</span>
+                <span>{chat.assistant_on.then(|| view! { <span class="assistant-narrow">"Assistant on · "</span> })}{chat.search_on.then(|| view! { <span class="assistant-narrow">"Searchable · "</span> })}{under}</span>
             </div>
             <span class="spacer"></span>
             {chat.assistant_on.then(|| view! { <span class="assistant-on" title="Everyone agreed that the assistant may read this chat">"Assistant on"</span> })}
+            {chat.search_on.then(|| view! { <span class="assistant-on" title="Everyone agreed that each person's own assistant may search this chat">"Searchable"</span> })}
             <button class="aero-btn" aria-expanded=move || details.get().to_string() on:click=move |_| details.update(|d| *d = !*d)>
                 {move || if details.get() { "Close" } else { "Details" }}
             </button>
@@ -824,7 +830,6 @@ fn Details(chat: ChatView, details: RwSignal<bool>) -> impl IntoView {
     let name = RwSignal::new(chat.title.clone());
     let adding = RwSignal::new(Vec::<Someone>::new());
     let here: Vec<i64> = chat.people.iter().map(|p| p.user_id).collect();
-    let i_agreed = chat.people.iter().any(|p| p.user_id == me && p.agreed);
 
     let leave = move |delete: bool| {
         let question = if delete {
@@ -878,8 +883,11 @@ fn Details(chat: ChatView, details: RwSignal<bool>) -> impl IntoView {
 
                 {inside.then(|| view! {
                     <h3>"Assistant"</h3>
-                    <Consent people=chat.people.clone() i_agreed on=chat.assistant_on busy change=Callback::new(move |yes| {
+                    <Consent search=false people=chat.people.clone() on=chat.assistant_on busy change=Callback::new(move |yes| {
                         run(Box::pin(async move { m.act(async |e| e.agree(&id.get_value(), yes).await).await }));
+                    }) />
+                    <Consent search=true people=chat.people.clone() on=chat.search_on busy change=Callback::new(move |yes| {
+                        run(Box::pin(async move { m.act(async |e| e.agree_search(&id.get_value(), yes).await).await }));
                     }) />
                 })}
 
@@ -893,12 +901,16 @@ fn Details(chat: ChatView, details: RwSignal<bool>) -> impl IntoView {
     }
 }
 
-/// What agreeing to the assistant means, and the choice.
+/// What agreeing to one of the assistant's two uses means, and the choice:
+/// answering here in front of everyone, or `search`, looking through this
+/// chat for one of its people in the Chat app.
 #[component]
-fn Consent(people: Vec<PersonView>, i_agreed: bool, on: bool, busy: RwSignal<bool>, change: Callback<bool>) -> impl IntoView {
+fn Consent(search: bool, people: Vec<PersonView>, on: bool, busy: RwSignal<bool>, change: Callback<bool>) -> impl IntoView {
     let me = expect_context::<Messenger>().me.get_untracked().0;
     let info = LocalResource::new(|| async { get_chat().await.ok() });
-    let missing: Vec<String> = people.iter().filter(|p| !p.agreed && p.user_id != me).map(|p| p.name.clone()).collect();
+    let agreed = move |p: &PersonView| if search { p.agreed_search } else { p.agreed };
+    let i_agreed = people.iter().any(|p| p.user_id == me && agreed(p));
+    let missing: Vec<String> = people.iter().filter(|p| !agreed(p) && p.user_id != me).map(|p| p.name.clone()).collect();
     let state = if on {
         "On. Everyone agreed.".to_string()
     } else if i_agreed {
@@ -906,21 +918,51 @@ fn Consent(people: Vec<PersonView>, i_agreed: bool, on: bool, busy: RwSignal<boo
     } else {
         "Off. It turns on only if everyone here agrees.".to_string()
     };
+    let model = move || {
+        info.get().flatten().map(|i: ChatInfo| match i.provider {
+            Some(p) => format!("When you ask, they go to {p}, which runs your model ({}), under its own privacy terms. ", i.model),
+            None => format!("When you ask, that's {}, running on this Terrarium's own Ollama. ", i.model),
+        })
+    };
     view! {
-        <p class="consent-state"><b>{state}</b></p>
-        <p class="auth-note">
-            "If everyone agrees, anyone here can ask the assistant about the chat. Recent messages, only ones written while everyone agreed, \
-             are then decrypted in that person's browser and sent through this Terrarium server to the model that person uses. \
-             The server doesn't store them, but for that moment they aren't end-to-end encrypted. "
-            {move || info.get().flatten().map(|i: ChatInfo| match i.provider {
-                Some(p) => format!("When you ask, they go to {p}, which runs your model ({}), under its own privacy terms. ", i.model),
-                None => format!("When you ask, that's {}, running on this Terrarium's own Ollama. ", i.model),
-            })}
-            "Others may use a cloud model of their own. Anyone can turn it off at any time, and it turns off by itself when someone joins."
-        </p>
-        <button class="aero-btn" disabled=move || busy.get() on:click=move |_| change.run(!i_agreed)>
-            {if on { "Turn the assistant off" } else if i_agreed { "Take back my agreement" } else { "I agree" }}
-        </button>
+        <div class="consent">
+            <h4>{if search { "Searching from the Chat app" } else { "Answering in this chat" }}</h4>
+            <p class="consent-state"><b>{state}</b></p>
+            {if search {
+                view! {
+                    <p class="auth-note">
+                        "If everyone agrees, each person here can ask their own assistant, in the Chat app, about this chat. \
+                         The others don't see that. The search happens in that person's browser, only over messages written while \
+                         everyone agreed. Those that match are sent through this Terrarium server to the model that person uses, so for \
+                         that moment they aren't end-to-end encrypted. "
+                        {model}
+                        "Others may use a cloud model of their own. The messages found aren't stored, but what the assistant \
+                         answers is, in that person's own conversation with it. Anyone can turn this off at any time, and it turns \
+                         off by itself when someone joins, but that doesn't take back earlier answers."
+                    </p>
+                }.into_any()
+            } else {
+                view! {
+                    <p class="auth-note">
+                        "If everyone agrees, anyone here can ask the assistant about the chat, and it answers here for all to see. \
+                         Recent messages, only ones written while everyone agreed, \
+                         are then decrypted in that person's browser and sent through this Terrarium server to the model that person uses. \
+                         The server doesn't store them, but for that moment they aren't end-to-end encrypted. "
+                        {model}
+                        "Others may use a cloud model of their own. Anyone can turn it off at any time, and it turns off by itself when someone joins."
+                    </p>
+                }.into_any()
+            }}
+            <button class="aero-btn" disabled=move || busy.get() on:click=move |_| change.run(!i_agreed)>
+                {match (on, i_agreed, search) {
+                    (true, _, false) => "Turn the assistant off",
+                    (true, _, true) => "Turn searching off",
+                    (_, true, _) => "Take back my agreement",
+                    (_, _, false) => "I agree to answering",
+                    (_, _, true) => "I agree to searching",
+                }}
+            </button>
+        </div>
     }
 }
 
@@ -930,7 +972,7 @@ where
     R: Fn(std::pin::Pin<Box<dyn Future<Output = Result<(), String>>>>) + Copy + Send + Sync + 'static,
 {
     let m = expect_context::<Messenger>();
-    let PersonView { user_id, name, admin: is_admin, agreed, account } = person;
+    let PersonView { user_id, name, admin: is_admin, agreed, agreed_search, account } = person;
     let you = user_id == me;
     let more = RwSignal::new(false);
     let reporting = RwSignal::new(false);
@@ -950,6 +992,7 @@ where
                 {(is_admin && group).then(|| view! { <span class="device-tag">"Admin"</span> })}
                 {verified.then(|| view! { <span class="device-tag">"Code compared"</span> })}
                 {agreed.then(|| view! { <span class="device-tag">"Agreed to assistant"</span> })}
+                {agreed_search.then(|| view! { <span class="device-tag">"Agreed to searching"</span> })}
                 {blocked.then(|| view! { <span class="device-tag">"Blocked"</span> })}
             </span>
             {(!you).then(|| view! {

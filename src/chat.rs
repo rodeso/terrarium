@@ -2,6 +2,8 @@
 //! file attachments, and the calculator tool.
 
 use crate::desktop::{Changes, Desktop};
+use crate::messaging::{FindMessages, found_messages};
+use crate::messenger::Messenger;
 use crate::{emoji, markdown};
 use futures::StreamExt;
 use leptos::html;
@@ -58,6 +60,7 @@ pub enum ToolKind {
     CalendarEvents,
     AddEvent,
     WebSearch,
+    SearchMessages,
     /// A tool name the model made up.
     Unknown,
 }
@@ -102,6 +105,9 @@ pub enum StreamEvent {
     /// What the model is doing while it's slow to start (e.g. loading into
     /// memory). None clears the notice.
     Status { message: Option<String> },
+    /// The assistant wants to search the reader's messages, which only the
+    /// browser can. It answers with `found_messages`.
+    FindMessages { id: String, find: FindMessages },
     Error { message: String },
     Done,
 }
@@ -127,6 +133,8 @@ pub async fn send_message(
     message: String,
     attachment: Option<Attachment>,
     #[server(default)] think: bool,
+    /// The browser can search messages if the assistant wants to.
+    #[server(default)] can_search: bool,
 ) -> Result<ByteStream, ServerFnError> {
     if message.trim().is_empty() && attachment.is_none() {
         return Err(ServerFnError::new("Message is empty"));
@@ -136,7 +144,7 @@ pub async fn send_message(
     }
     let user = crate::accounts::current_user().await?;
     let state = crate::server::state().await?;
-    Ok(crate::server::stream_reply(state, user.owner(), message, attachment, think))
+    Ok(crate::server::stream_reply(state, user.owner(), message, attachment, think, can_search))
 }
 
 // ======================================================================
@@ -186,12 +194,13 @@ pub struct Chat {
     pub unseen: RwSignal<bool>,
     /// Tells other windows when the assistant changed something they show.
     changes: Changes,
+    messenger: Messenger,
     textarea: NodeRef<html::Textarea>,
     scroller: NodeRef<html::Div>,
 }
 
 impl Chat {
-    pub fn new(changes: Changes) -> Self {
+    pub fn new(changes: Changes, messenger: Messenger) -> Self {
         Self {
             messages: RwSignal::new(Vec::new()),
             next_id: StoredValue::new(0),
@@ -202,6 +211,7 @@ impl Chat {
             think: RwSignal::new(false),
             unseen: RwSignal::new(false),
             changes,
+            messenger,
             textarea: NodeRef::new(),
             scroller: NodeRef::new(),
         }
@@ -281,7 +291,7 @@ impl Chat {
         let attachment = attached.map(|f| Attachment { name: f.name, content: f.content });
         let think = chat.can_think.get_untracked() && chat.think.get_untracked();
         spawn_local(async move {
-            let result = stream_reply(text, attachment, think, &reply, chat.changes, || scroll_to_bottom(chat.scroller, false)).await;
+            let result = stream_reply(text, attachment, think, &reply, chat.changes, chat.messenger, || scroll_to_bottom(chat.scroller, false)).await;
             reply.streaming.set(false);
             reply.status.set(None);
             if let Err(error) = result {
@@ -332,9 +342,10 @@ async fn stream_reply(
     think: bool,
     reply: &UiMessage,
     changes: Changes,
+    messenger: Messenger,
     on_progress: impl Fn(),
 ) -> Result<(), String> {
-    let mut stream = send_message(message, attachment, think).await.map_err(error_text)?.into_inner();
+    let mut stream = send_message(message, attachment, think, messenger.searchable()).await.map_err(error_text)?.into_inner();
     let mut buffer: Vec<u8> = Vec::new();
 
     while let Some(chunk) = stream.next().await {
@@ -370,6 +381,13 @@ async fn stream_reply(
                 Ok(StreamEvent::Status { message }) => {
                     reply.status.set(message);
                     on_progress();
+                }
+                Ok(StreamEvent::FindMessages { id, find }) => {
+                    reply.status.set(Some("Searching your messages…".into()));
+                    on_progress();
+                    spawn_local(async move {
+                        let _ = found_messages(id, messenger.search(find).await).await;
+                    });
                 }
                 Ok(StreamEvent::Error { message }) => return Err(message),
                 Ok(StreamEvent::Done) => return Ok(()),
@@ -617,6 +635,13 @@ fn ToolChip(tool: ToolUse) -> impl IntoView {
             "→",
             "/search",
             if ok { "The model searched the web. Click to see the results." } else { "The model tried to search the web, but search isn't available." },
+        ),
+        ToolKind::SearchMessages => (
+            "Searched messages",
+            "tool-icon-messages",
+            "→",
+            "/messages",
+            if ok { "The model searched chats where everyone agreed to it." } else { "The model tried to search your messages, but couldn't." },
         ),
         ToolKind::Unknown => ("Unknown tool", "tool-icon", "→", "/chat", "The model tried to use a tool that doesn't exist."),
     };

@@ -185,6 +185,10 @@ pub struct Meta {
     /// Who has agreed to let the assistant read this chat. It may only when
     /// everybody has.
     pub assistant: BTreeSet<i64>,
+    /// Who has agreed to let each member's own assistant, in the Chat app,
+    /// search this chat. A separate question: the others don't see it happen.
+    #[serde(default)]
+    pub search: BTreeSet<i64>,
 }
 
 /// What gets encrypted and sent.
@@ -224,6 +228,10 @@ pub enum Notice {
     AssistantOff,
     /// It came on because the ones who hadn't agreed are gone.
     AssistantOn,
+    /// The same three for searching from the Chat app.
+    Search { agreed: bool, on: bool },
+    SearchOff,
+    SearchOn,
     /// A person's identity key is new: their safety code changed.
     KeyChanged { name: String },
 }
@@ -240,6 +248,16 @@ pub struct Item {
     /// be shown to the model.
     #[serde(default)]
     pub open: bool,
+    /// The same for searching from the Chat app.
+    #[serde(default)]
+    pub searchable: bool,
+}
+
+/// What everybody in a chat has agreed to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Agreed {
+    pub assistant: bool,
+    pub search: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -384,8 +402,9 @@ impl Roll {
         if here.peek().is_none() { self.people.contains_key(&user_id) } else { meta.admins.contains(&user_id) }
     }
 
-    fn assistant_on(&self, meta: &Meta) -> bool {
-        self.people.len() > 1 && self.people.keys().all(|id| meta.assistant.contains(id))
+    fn agreed(&self, meta: &Meta) -> Agreed {
+        let everyone = |ids: &BTreeSet<i64>| self.people.len() > 1 && self.people.keys().all(|id| ids.contains(id));
+        Agreed { assistant: everyone(&meta.assistant), search: everyone(&meta.search) }
     }
 }
 
@@ -395,8 +414,7 @@ pub struct ChatState {
     pub epoch: u64,
     pub meta: Meta,
     pub people: BTreeMap<i64, Person>,
-    /// Everybody has agreed, so the assistant may read.
-    pub assistant_on: bool,
+    pub agreed: Agreed,
     pub admins: BTreeSet<i64>,
     pub waiting_commit: bool,
 }
@@ -498,7 +516,7 @@ impl Device {
 
     /// Starts a chat with only this device in it.
     pub fn create_chat(&self, chat: &str, kind: ChatKind, name: &str) -> Result<(), String> {
-        let meta = Meta { kind, name: name.into(), admins: BTreeSet::from([self.user_id]), assistant: BTreeSet::new() };
+        let meta = Meta { kind, name: name.into(), admins: BTreeSet::from([self.user_id]), assistant: BTreeSet::new(), search: BTreeSet::new() };
         let config = MlsGroupCreateConfig::builder()
             .ciphersuite(SUITE)
             .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
@@ -525,7 +543,7 @@ impl Device {
         let meta = read_meta(group.extensions()).ok()?;
         Some(ChatState {
             epoch: group.epoch().as_u64(),
-            assistant_on: roll.assistant_on(&meta),
+            agreed: roll.agreed(&meta),
             admins: roll.people.keys().copied().filter(|&id| roll.is_admin(&meta, id)).collect(),
             people: roll.people,
             meta,
@@ -551,7 +569,7 @@ impl Device {
         // our own devices brought us in, we haven't.
         let sender = roll.by_leaf.get(&staged.welcome_sender_index()).ok_or("the invitation isn't valid")?;
         let ours = &roll.people[&self.user_id];
-        if ours.devices.len() == 1 && sender.user_id != self.user_id && meta.assistant.contains(&self.user_id) {
+        if ours.devices.len() == 1 && sender.user_id != self.user_id && (meta.assistant.contains(&self.user_id) || meta.search.contains(&self.user_id)) {
             return Err("the invitation claims an agreement you never gave".into());
         }
         staged.into_group(&self.provider).map_err(|e| e.to_string())?;
@@ -567,9 +585,9 @@ impl Device {
         Ok((group.epoch().as_u64(), message.tls_serialize_detached().map_err(|e| e.to_string())?))
     }
 
-    /// Decrypts a message. Returns who sent it, and whether the assistant
-    /// may read it.
-    pub fn decrypt(&self, chat: &str, bytes: &[u8]) -> Result<(Identity, Content, bool), String> {
+    /// Decrypts a message. Returns who sent it, and what everybody
+    /// had agreed to.
+    pub fn decrypt(&self, chat: &str, bytes: &[u8]) -> Result<(Identity, Content, Agreed), String> {
         let mut group = self.group(chat).ok_or("this device isn't in the chat")?;
         let message = parse(bytes)?;
         let processed = group.process_message(&self.provider, message).map_err(|e| e.to_string())?;
@@ -583,7 +601,7 @@ impl Device {
         if !content.is_acceptable() {
             return Err("the message can't be read".into());
         }
-        Ok((sender, content, roll.assistant_on(&read_meta(group.extensions())?)))
+        Ok((sender, content, roll.agreed(&read_meta(group.extensions())?)))
     }
 
     /// Prepares one change to a chat: devices to add and remove, and new
@@ -596,7 +614,9 @@ impl Device {
         let old = read_meta(group.extensions())?;
         let mut new = meta.unwrap_or(&old).clone();
         new.admins.retain(|id| roll.people.contains_key(id));
-        new.assistant.retain(|id| roll.people.get(id).is_some_and(|p| p.devices.iter().any(|d| !remove.contains(d))));
+        for agreed in [&mut new.assistant, &mut new.search] {
+            agreed.retain(|id| roll.people.get(id).is_some_and(|p| p.devices.iter().any(|d| !remove.contains(d))));
+        }
         self.commit_exactly(chat, add, remove, (new != old).then_some(&new))
     }
 
@@ -694,7 +714,7 @@ fn judge(group: &MlsGroup, committer: LeafNodeIndex, staged: &StagedCommit, gone
     let old = read_meta(group.extensions())?;
     let who = roll.by_leaf.get(&committer).ok_or("a change came from outside the chat")?;
     let admin = roll.is_admin(&old, who.user_id);
-    let was_on = roll.assistant_on(&old);
+    let was = roll.agreed(&old);
     let mut applied = Applied::default();
 
     // Changing the device's own entry must not change whose it is.
@@ -789,24 +809,28 @@ fn judge(group: &MlsGroup, committer: LeafNodeIndex, staged: &StagedCommit, gone
         }
     }
     // Anyone may withdraw anyone's agreement, but give only their own.
-    if new.assistant.difference(&old.assistant).any(|id| *id != who.user_id) {
+    if new.assistant.difference(&old.assistant).chain(new.search.difference(&old.search)).any(|id| *id != who.user_id) {
         return Err(format!("{} agreed to the assistant for someone else", who.username));
     }
     // Nobody arrives as an admin or having agreed already. Someone whose
     // devices were all replaced has to agree again too.
     let fresh = |id: &i64| after.get(id).is_some_and(|now| roll.people.get(id).is_none_or(|p| p.devices.is_disjoint(now)));
-    if newcomers.iter().any(|id| new.admins.contains(id)) || new.assistant.iter().any(fresh) {
+    if newcomers.iter().any(|id| new.admins.contains(id)) || new.assistant.iter().chain(&new.search).any(fresh) {
         return Err(format!("{} added someone with rights they can't have yet", who.username));
     }
-    let on = after.len() > 1 && after.keys().all(|id| new.assistant.contains(id));
-    let agreed = new.assistant.contains(&who.user_id);
-    if agreed != old.assistant.contains(&who.user_id) {
-        applied.notices.push(Notice::Assistant { agreed, on });
-    } else if was_on && !on {
-        applied.notices.push(Notice::AssistantOff);
-    } else if on && !was_on {
-        applied.notices.push(Notice::AssistantOn);
-    }
+    let mut tell = |new: &BTreeSet<i64>, old: &BTreeSet<i64>, was_on: bool, own: fn(bool, bool) -> Notice, off: Notice, came_on: Notice| {
+        let on = after.len() > 1 && after.keys().all(|id| new.contains(id));
+        let agreed = new.contains(&who.user_id);
+        if agreed != old.contains(&who.user_id) {
+            applied.notices.push(own(agreed, on));
+        } else if was_on != on {
+            applied.notices.push(if on { came_on } else { off });
+        }
+    };
+    let own = |agreed, on| Notice::Assistant { agreed, on };
+    tell(&new.assistant, &old.assistant, was.assistant, own, Notice::AssistantOff, Notice::AssistantOn);
+    let own = |agreed, on| Notice::Search { agreed, on };
+    tell(&new.search, &old.search, was.search, own, Notice::SearchOff, Notice::SearchOn);
     Ok(applied)
 }
 
@@ -968,7 +992,7 @@ mod tests {
     fn the_assistant_needs_everybody() {
         let (ana, ben, cat) = (party(1, "ana"), party(2, "ben"), party(3, "cat"));
         group_of(&[&ana, &ben]);
-        let on = |p: &Party| p.device.chat("c").unwrap().assistant_on;
+        let on = |p: &Party| p.device.chat("c").unwrap().agreed.assistant;
         let with = |p: &Party, ids: &[i64]| Some(Meta { assistant: ids.iter().copied().collect(), ..meta(p) });
 
         // Nobody answers for someone else, admin or not.
@@ -978,14 +1002,14 @@ mod tests {
         assert_eq!(change(&ben, &[&ana], &[], &[], with(&ben, &[1, 2])), [Notice::Assistant { agreed: true, on: true }]);
         assert!(on(&ana) && on(&ben));
         let (_, m) = ana.device.encrypt("c", &text("read me")).unwrap();
-        assert!(ben.device.decrypt("c", &m).unwrap().2);
+        assert!(ben.device.decrypt("c", &m).unwrap().2.assistant);
 
         // Someone joining turns it off until they agree too.
         refused(&ana, &ben, &[&cat], &[], with(&ana, &[1, 2, 3]));
         assert_eq!(change(&ana, &[&ben], &[&cat], &[], None), [Notice::Added { name: "cat".into() }, Notice::AssistantOff]);
         assert!(!on(&ana) && !on(&cat));
         let (_, m) = ana.device.encrypt("c", &text("private")).unwrap();
-        assert!(!cat.device.decrypt("c", &m).unwrap().2);
+        assert!(!cat.device.decrypt("c", &m).unwrap().2.assistant);
         change(&cat, &[&ana, &ben], &[], &[], with(&cat, &[1, 2, 3]));
         assert!(on(&ben));
         // Anyone can turn it off.
@@ -995,6 +1019,41 @@ mod tests {
         let removed = change(&ana, &[&cat], &[], &[&ben], None);
         assert_eq!(removed, [Notice::Removed { name: "ben".into() }, Notice::AssistantOn]);
         assert!(on(&ana) && on(&cat));
+    }
+
+    #[test]
+    fn searching_is_a_separate_question() {
+        let (ana, ben, cat) = (party(1, "ana"), party(2, "ben"), party(3, "cat"));
+        group_of(&[&ana, &ben]);
+        let agreed = |p: &Party| p.device.chat("c").unwrap().agreed;
+        let with = |p: &Party, ids: &[i64]| Some(Meta { search: ids.iter().copied().collect(), ..meta(p) });
+
+        // Agreeing to one isn't agreeing to the other.
+        change(&ana, &[&ben], &[], &[], Some(Meta { assistant: [1].into(), ..meta(&ana) }));
+        change(&ben, &[&ana], &[], &[], Some(Meta { assistant: [1, 2].into(), ..meta(&ben) }));
+        assert_eq!(agreed(&ana), Agreed { assistant: true, search: false });
+
+        refused(&ana, &ben, &[], &[], with(&ana, &[1, 2]));
+        assert_eq!(change(&ana, &[&ben], &[], &[], with(&ana, &[1])), [Notice::Search { agreed: true, on: false }]);
+        assert_eq!(change(&ben, &[&ana], &[], &[], with(&ben, &[1, 2])), [Notice::Search { agreed: true, on: true }]);
+        let (_, m) = ana.device.encrypt("c", &text("find me")).unwrap();
+        assert!(ben.device.decrypt("c", &m).unwrap().2.search);
+
+        refused(&ana, &ben, &[&cat], &[], with(&ana, &[1, 2, 3]));
+        let joined = change(&ana, &[&ben], &[&cat], &[], None);
+        assert_eq!(joined, [Notice::Added { name: "cat".into() }, Notice::AssistantOff, Notice::SearchOff]);
+        assert_eq!(agreed(&cat), Agreed::default());
+        // Settings from before this existed have nobody agreeing to it.
+        let old: Meta = serde_json::from_str(r#"{"kind":"group","name":"x","admins":[1],"assistant":[1,2]}"#).unwrap();
+        assert!(old.search.is_empty());
+    }
+
+    #[test]
+    fn a_faked_search_agreement_is_refused_on_joining() {
+        let (ana, ben) = (party(1, "ana"), party(2, "ben"));
+        ana.device.create_chat("c", ChatKind::Group, "x").unwrap();
+        let c = ana.device.commit_exactly("c", vec![package(&ben, &ana)], &[], Some(&Meta { search: [1, 2].into(), ..meta(&ana) })).unwrap();
+        assert!(ben.device.join("c", &c.welcome.unwrap()).is_err());
     }
 
     #[test]

@@ -27,7 +27,6 @@ const RENEW_MS: i64 = 30 * DAY_MS;
 const MAX_DEVICES: i64 = 20;
 const MAX_PACKAGES: usize = 100;
 const MAX_CHATS: i64 = 500;
-const HISTORY_PAGE: i64 = 60;
 
 const MAX_PACKAGE_BYTES: usize = 8 * 1024;
 const MAX_MESSAGE_BYTES: usize = 128 * 1024;
@@ -771,19 +770,13 @@ impl Db {
         .await?
     }
 
-    pub async fn message_history(&self, user: i64, chat: String, before: Option<i64>, after: Option<i64>) -> Result<Vec<Kept>, String> {
+    /// Up to `limit` lines before `before`, or the newest; oldest first.
+    pub async fn message_history(&self, user: i64, chat: String, before: Option<i64>, limit: i64) -> Result<Vec<Kept>, String> {
         self.run(move |c| {
-            if let Some(after) = after {
-                return kept(
-                    c,
-                    "SELECT seq, at_ms, sealed FROM msg_history WHERE user_id = ? AND chat_id = ? AND seq > ? ORDER BY seq LIMIT 500",
-                    params![user, chat, after],
-                );
-            }
             let mut lines = kept(
                 c,
                 "SELECT seq, at_ms, sealed FROM msg_history WHERE user_id = ? AND chat_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
-                params![user, chat, before.unwrap_or(i64::MAX), HISTORY_PAGE],
+                params![user, chat, before.unwrap_or(i64::MAX), limit],
             )?;
             lines.reverse();
             Ok(lines)

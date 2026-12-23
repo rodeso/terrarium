@@ -16,6 +16,7 @@ use crate::chat::error_text;
 use crate::e2ee::{AccountKey, Body, Content, Item};
 use crate::engine::{ChatView, Engine, Link, Overview, open_line};
 use crate::messaging::*;
+use crate::recall::{self, Source};
 use crate::vault::{Key, b64, random_bytes, unb64};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -27,6 +28,8 @@ use wasm_bindgen::prelude::*;
 /// Said when another tab saved first.
 const CONFLICT: &str = "\0conflict";
 const PAGE: usize = 60;
+/// Most lines looked through in one search, newest first in each chat.
+const MAX_SEARCHED: usize = 10_000;
 const OPAQUE_STORAGE: &str =
     "This browser doesn't let Terrarium store data, so Messages can't keep its keys. Private windows often block it.";
 
@@ -552,7 +555,7 @@ impl Messenger {
 
     async fn fetch(self, chat: &str, before: Option<i64>) -> Option<Vec<Item>> {
         let key = local_key(self.me.get_untracked().0)?;
-        let kept = match message_history(chat.into(), before).await {
+        let kept = match message_history(chat.into(), before, false).await {
             Ok(kept) => kept,
             Err(e) => {
                 leptos::logging::warn!("Messages: couldn't load the history: {}", error_text(e));
@@ -561,7 +564,7 @@ impl Messenger {
         };
         // Another chat may have been opened meanwhile.
         (self.open.get_untracked().as_deref() == Some(chat)).then(|| {
-            let unreadable = |k: &Kept| Item { seq: k.seq, at_ms: k.at_ms, user_id: 0, name: String::new(), body: Body::Lost, open: false };
+            let unreadable = |k: &Kept| Item { seq: k.seq, at_ms: k.at_ms, user_id: 0, name: String::new(), body: Body::Lost, open: false, searchable: false };
             kept.iter().map(|k| open_line(&key, chat, k).unwrap_or_else(|| unreadable(k))).collect()
         })
     }
@@ -613,6 +616,42 @@ impl Messenger {
         spawn_local(async move {
             let _ = mark_read(id, last).await;
         });
+    }
+
+    // ---------------- Searching, for the assistant in the Chat app ----------------
+
+    /// There's a chat whose members all agreed to that.
+    pub fn searchable(&self) -> bool {
+        self.status.get_untracked() == Status::Ready && self.overview.with_untracked(|o| o.chats.iter().any(|c| c.search_on))
+    }
+
+    /// Looks through those chats, here in the browser. None if it couldn't.
+    pub async fn search(self, find: FindMessages) -> Option<Found> {
+        // Someone may have changed their mind a moment ago.
+        let (id, name) = self.me.get_untracked();
+        let overview = with_engine(id, &name, async |e: &mut Engine<Server>| e.sync().await).await.ok()?;
+        let key = local_key(id)?;
+        let blocked: Vec<i64> = overview.blocked.iter().map(|b| b.user_id).collect();
+        let mut sources = Vec::new();
+        let mut room = MAX_SEARCHED;
+        for chat in overview.chats.into_iter().filter(|c| c.search_on) {
+            let mut items = Vec::new();
+            let mut before = None;
+            loop {
+                let page = message_history(chat.id.clone(), before, true).await.ok()?;
+                before = page.first().map(|k| k.seq);
+                let full = page.len() >= SEARCH_PAGE;
+                room = room.saturating_sub(page.len());
+                items.splice(0..0, page.iter().filter_map(|k| open_line(&key, &chat.id, k)));
+                let old = find.since_ms.is_some_and(|s| page.first().is_some_and(|k| k.at_ms < s));
+                if !full || old || room == 0 {
+                    break;
+                }
+            }
+            sources.push(Source { id: chat.id, title: chat.title, items });
+        }
+        spawn_local(self.refresh());
+        Some(recall::search(&sources, &find, &blocked))
     }
 
     // ---------------- Sending ----------------

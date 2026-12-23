@@ -15,6 +15,7 @@ pub mod engine;
 pub mod gadgets;
 pub mod markdown;
 pub mod messages;
+pub mod recall;
 pub mod messaging;
 pub mod messenger;
 pub mod models;

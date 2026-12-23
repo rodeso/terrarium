@@ -61,9 +61,10 @@ pub fn App() -> impl IntoView {
     let changes = Changes::new();
     provide_context(changes);
     // App-level so a streaming reply survives closing the chat window.
-    provide_context(Chat::new(changes));
+    let messenger = Messenger::new();
+    provide_context(messenger);
+    provide_context(Chat::new(changes, messenger));
     provide_context(Radio::new());
-    provide_context(Messenger::new());
 
     view! {
         <Stylesheet id="leptos" href="/pkg/terrarium.css" />

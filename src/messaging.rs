@@ -20,6 +20,42 @@ pub const SYNC_BATCH: i64 = 200;
 /// The relay's answer to a browser it doesn't know (any more).
 /// The account's messages key isn't the one this browser has.
 pub const KEY_REPLACED: &str = "Your messages key has changed. Reload the page and enter your password.";
+/// Lines loaded at once for a search.
+pub const SEARCH_PAGE: usize = 500;
+
+/// What the assistant in the Chat app wants to know from the reader's
+/// messages. Only their browser can look, so it's sent there.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FindMessages {
+    /// Empty for the most recent ones.
+    pub words: String,
+    /// Someone's name or a chat's, or empty.
+    pub person: String,
+    pub since_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Found {
+    /// How many chats could be searched.
+    pub chats: usize,
+    /// How many messages matched, of those in `lines`.
+    pub found: usize,
+    /// Matches and what was said around them, by chat, oldest first.
+    pub lines: Vec<FoundLine>,
+    /// There was more than fits.
+    pub more: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FoundLine {
+    pub chat_id: String,
+    pub chat: String,
+    pub name: String,
+    pub at_ms: i64,
+    pub text: String,
+    pub assistant: bool,
+}
+
 pub const UNKNOWN_DEVICE: &str = "This browser was signed out of Messages.";
 /// Longest explanation in a report.
 pub const MAX_REASON_CHARS: usize = 1000;
@@ -313,11 +349,12 @@ pub async fn keep_messages(chat: String, lines: Vec<KeepIn>) -> Result<(), Serve
     Ok(())
 }
 
-/// Up to 60 lines before `before`, or the newest.
+/// Up to 60 lines before `before`, or the newest; with `many`, for searching,
+/// up to 500.
 #[server(prefix = "/api/background", endpoint = "history", input = Json)]
-pub async fn message_history(chat: String, before: Option<i64>) -> Result<Vec<Kept>, ServerFnError> {
+pub async fn message_history(chat: String, before: Option<i64>, #[server(default)] many: bool) -> Result<Vec<Kept>, ServerFnError> {
     let (state, user) = enter("history", 600, 60).await?;
-    state.db.message_history(user.id, chat, before, None).await.map_err(ServerFnError::new)
+    state.db.message_history(user.id, chat, before, if many { SEARCH_PAGE } else { 60 } as i64).await.map_err(ServerFnError::new)
 }
 
 #[server(prefix = "/api/messages", endpoint = "find")]
@@ -429,6 +466,15 @@ pub async fn close_report(id: i64) -> Result<(), ServerFnError> {
 pub async fn save_directory(version: i64, sealed: Blob) -> Result<bool, ServerFnError> {
     let (state, user) = enter("directory", 120, 60).await?;
     state.db.save_directory(user.id, version, sealed).await.map_err(ServerFnError::new)
+}
+
+/// What the reader's browser found for the assistant in the Chat app, or
+/// None if it couldn't look. `id` says which search it answers.
+#[server(prefix = "/api/messages", endpoint = "found", input = Json)]
+pub async fn found_messages(id: String, found: Option<Found>) -> Result<(), ServerFnError> {
+    let (state, user) = enter("found", 60, 60).await?;
+    state.found_messages(user.id, &id, found);
+    Ok(())
 }
 
 /// Asks the reader's model about a chat everyone opened to the assistant.

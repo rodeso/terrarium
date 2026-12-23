@@ -75,11 +75,13 @@ struct Line {
     body: Body,
     #[serde(default)]
     open: bool,
+    #[serde(default)]
+    searchable: bool,
 }
 
 pub fn open_line(key: &AccountKey, chat: &str, kept: &Kept) -> Option<Item> {
     let line: Line = key.open(&history_place(chat), &kept.sealed.0)?;
-    Some(Item { seq: kept.seq, at_ms: kept.at_ms, user_id: line.user_id, name: line.name, body: line.body, open: line.open })
+    Some(Item { seq: kept.seq, at_ms: kept.at_ms, user_id: line.user_id, name: line.name, body: line.body, open: line.open, searchable: line.searchable })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,6 +90,8 @@ pub struct PersonView {
     pub name: String,
     pub admin: bool,
     pub agreed: bool,
+    /// Agreed to searching from the Chat app.
+    pub agreed_search: bool,
     /// None until this browser is in the chat with them.
     pub account: Option<Vec<u8>>,
 }
@@ -112,6 +116,8 @@ pub struct ChatView {
     pub standing: Standing,
     pub admin: bool,
     pub assistant_on: bool,
+    /// Everybody lets each other's assistant search this chat.
+    pub search_on: bool,
     pub last: Option<Item>,
     pub last_seq: i64,
     pub read_seq: i64,
@@ -227,7 +233,7 @@ impl<L: Link> Engine<L> {
                 // new to tell.
                 let alone = self.device.chat(id).is_some_and(|c| c.people.get(&self.device.user_id).is_some_and(|p| p.devices.len() == 1));
                 if alone {
-                    let line = self.line(self.device.user_id, &self.device.username, Body::Notices(vec![Notice::YouJoined]), false);
+                    let line = self.line(self.device.user_id, &self.device.username, Body::Notices(vec![Notice::YouJoined]), Agreed::default());
                     self.link.keep(id, vec![self.keep_in(id, *seq, line)]).await?;
                 }
                 self.progress.seen.insert(id.clone(), *seq);
@@ -291,7 +297,7 @@ impl<L: Link> Engine<L> {
                     Ok(applied) => {
                         if !applied.notices.is_empty() {
                             let who = chat.members.iter().find(|m| m.user_id == entry.user_id).map(|m| m.username.clone()).unwrap_or_default();
-                            let line = self.line(entry.user_id, &who, Body::Notices(applied.notices), false);
+                            let line = self.line(entry.user_id, &who, Body::Notices(applied.notices), Agreed::default());
                             lines.push(self.keep_in(id, entry.seq, line));
                         }
                         last = entry.seq;
@@ -313,14 +319,14 @@ impl<L: Link> Engine<L> {
                 }
                 let kept = match self.device.decrypt(id, &entry.body.0) {
                     // The relay's word for who sent it isn't trusted.
-                    Ok((who, content, open)) => {
-                        let line = self.line(who.user_id, &who.username, Body::Message(content), open);
+                    Ok((who, content, agreed)) => {
+                        let line = self.line(who.user_id, &who.username, Body::Message(content), agreed);
                         KeepIn { message: who.user_id != self.device.user_id, ..self.keep_in(id, entry.seq, line) }
                     }
                     Err(e) => {
                         log(&format!("a message couldn't be read: {e}"));
                         let who = chat.members.iter().find(|m| m.user_id == entry.user_id).map(|m| m.username.clone()).unwrap_or_default();
-                        KeepIn { lost: true, ..self.keep_in(id, entry.seq, self.line(entry.user_id, &who, Body::Lost, false)) }
+                        KeepIn { lost: true, ..self.keep_in(id, entry.seq, self.line(entry.user_id, &who, Body::Lost, Agreed::default())) }
                     }
                 };
                 lines.push(kept);
@@ -350,8 +356,8 @@ impl<L: Link> Engine<L> {
         }
     }
 
-    fn line(&self, user_id: i64, name: &str, body: Body, open: bool) -> Line {
-        Line { user_id, name: name.into(), body, open }
+    fn line(&self, user_id: i64, name: &str, body: Body, agreed: Agreed) -> Line {
+        Line { user_id, name: name.into(), body, open: agreed.assistant, searchable: agreed.search }
     }
 
     fn keep_in(&self, chat: &str, seq: i64, line: Line) -> KeepIn {
@@ -495,7 +501,7 @@ impl<L: Link> Engine<L> {
             let (epoch, body) = self.device.encrypt(chat, &content)?;
             // The key that sealed it is used up, even if sending fails.
             self.save().await?;
-            let line = self.line(self.device.user_id, &self.device.username, Body::Message(content.clone()), state.assistant_on);
+            let line = self.line(self.device.user_id, &self.device.username, Body::Message(content.clone()), state.agreed);
             let copy = Blob(self.key.seal(&history_place(chat), &line));
             match self.link.post(chat, &self.device.id, MessageIn { uid: uid.into(), epoch, body: Blob(body), copy }).await? {
                 Posted::Done => return Ok(()),
@@ -634,6 +640,18 @@ impl<L: Link> Engine<L> {
         .await
     }
 
+    /// The same for searching from the Chat app.
+    pub async fn agree_search(&mut self, chat: &str, yes: bool) -> Result<(), String> {
+        self.settings(chat, |m, me| {
+            if yes {
+                m.search.insert(me);
+            } else {
+                m.search.remove(&me);
+            }
+        })
+        .await
+    }
+
     async fn settings(&mut self, chat: &str, change: impl Fn(&mut Meta, i64)) -> Result<(), String> {
         let me = self.device.user_id;
         self.alter(chat, |s| {
@@ -725,13 +743,14 @@ impl<L: Link> Engine<L> {
                     name: p.username.clone(),
                     admin: s.admins.contains(&p.user_id),
                     agreed: s.meta.assistant.contains(&p.user_id),
+                    agreed_search: s.meta.search.contains(&p.user_id),
                     account: Some(p.account.clone()),
                 })
                 .collect(),
             None => chat
                 .members
                 .iter()
-                .map(|m| PersonView { user_id: m.user_id, name: m.username.clone(), admin: false, agreed: false, account: None })
+                .map(|m| PersonView { user_id: m.user_id, name: m.username.clone(), admin: false, agreed: false, agreed_search: false, account: None })
                 .collect(),
         };
         let title = match chat.kind {
@@ -753,7 +772,8 @@ impl<L: Link> Engine<L> {
         ChatView {
             last: chat.last.as_ref().and_then(|k| open_line(&self.key, &chat.id, k)),
             admin: state.as_ref().is_some_and(|s| s.admins.contains(&me)) && chat.kind == ChatKind::Group,
-            assistant_on: state.as_ref().is_some_and(|s| s.assistant_on),
+            assistant_on: state.as_ref().is_some_and(|s| s.agreed.assistant),
+            search_on: !chat.left && !chat.closed && state.as_ref().is_some_and(|s| s.agreed.search),
             id: chat.id,
             kind: chat.kind,
             title,
@@ -892,7 +912,7 @@ mod tests {
             self.sync().await.unwrap().chats.into_iter().find(|c| c.id == chat).expect("the chat is listed")
         }
         async fn history(&self, chat: &str) -> Vec<Item> {
-            let kept = self.wire.db.message_history(self.wire.user, chat.into(), None, Some(0)).await.unwrap();
+            let kept = self.wire.db.message_history(self.wire.user, chat.into(), None, 500).await.unwrap();
             kept.iter().map(|k| open_line(&self.key, chat, k).expect("the history opens")).collect()
         }
         async fn texts(&self, chat: &str) -> Vec<String> {
@@ -1072,6 +1092,18 @@ mod tests {
         }
         cat.open().await.agree(&chat, true).await.unwrap();
         assert!(ben.view(&chat).await.assistant_on);
+
+        // Searching is agreed on apart from that.
+        for b in [&ana, &ben, &cat] {
+            assert!(!b.view(&chat).await.search_on);
+            b.open().await.agree_search(&chat, true).await.unwrap();
+        }
+        ben.say(&chat, "find this").await.unwrap();
+        ana.sync().await.unwrap();
+        let found: Vec<_> = ana.history(&chat).await.into_iter().filter(|i| i.searchable).map(|i| i.body).collect();
+        assert_eq!(found, [Body::Message(Content::Text("find this".into()))]);
+        db.leave_chat(1, chat.clone(), false).await.unwrap();
+        assert!(!ana.view(&chat).await.search_on);
     }
 
     #[actix_web::test]

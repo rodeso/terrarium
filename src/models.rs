@@ -42,12 +42,15 @@ pub struct CloudTools {
     pub notes: bool,
     pub calendar: bool,
     pub news: bool,
+    /// Searching chats in Messages where everyone agreed to it.
+    #[serde(default)]
+    pub messages: bool,
 }
 
 impl Default for CloudTools {
     /// Only tools that send nothing personal start on.
     fn default() -> Self {
-        Self { calculator: true, web_search: true, notes: false, calendar: false, news: false }
+        Self { calculator: true, web_search: true, notes: false, calendar: false, news: false, messages: false }
     }
 }
 
@@ -60,6 +63,7 @@ impl CloudTools {
             "search_notes" | "read_note" | "create_note" => self.notes,
             "calendar_events" | "add_event" => self.calendar,
             "news_headlines" | "read_article" => self.news,
+            "search_messages" => self.messages,
             _ => false,
         }
     }
@@ -72,6 +76,7 @@ impl CloudTools {
             (self.notes, "their notes"),
             (self.calendar, "their calendar"),
             (self.news, "their news feeds"),
+            (self.messages, "their messages with other people"),
         ]
         .into_iter()
         .filter(|(on, _)| !on)
@@ -336,6 +341,7 @@ fn ModelForm(view: ModelSettingsView) -> impl IntoView {
                 {tool_box("Notes (search, read and create)", |t| t.notes, |t, v| t.notes = v)}
                 {tool_box("Calendar (read and add events)", |t| t.calendar, |t, v| t.calendar = v)}
                 {tool_box("News feeds and articles", |t| t.news, |t, v| t.news = v)}
+                {tool_box("Messages (search chats where everyone agreed)", |t| t.messages, |t, v| t.messages = v)}
             </div>
 
             <button class="aero-btn" type="submit" disabled=move || busy.get()>

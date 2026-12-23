@@ -42,6 +42,8 @@ your internet address, as any site you visit does.
   - `calendar_events` and `add_event` read and update your calendar.
   - `web_search` looks things up on the web when a question needs recent or
     specific facts.
+  - `search_messages` looks through your chats with other people, but only
+    those where everyone agreed to it (see [Messages](#messages)).
 
   Each tool call is shown in the reply, with a link to the note, article, day
   or search results it used.
@@ -208,7 +210,7 @@ LM Studio and others) or Anthropic's Messages API. There are two ways:
 With a cloud model, messages go to that provider, and so does whatever a tool
 reads. Each person chooses which tools a cloud model may use, under
 **Account → Model**: the calculator and web search are on by default; notes,
-the calendar and news are off. Local Ollama models can always use every tool.
+the calendar, news and messages are off. Local Ollama models can always use every tool.
 
 Models must support tool calls. Anthropic models need to be Claude 4.6 or
 newer. Think mode works with Anthropic models, which show a summary of their
@@ -315,6 +317,17 @@ everyone agreed, through the server to the model that person uses, which can be
 a cloud model. The server doesn't store them, but for that moment they aren't
 end-to-end encrypted. The answer is posted in the chat, encrypted.
 
+**Searching from the Chat app** is a separate agreement, with the same rules:
+off until everyone agrees, and off again when someone joins or anyone turns it
+off. Agreeing to one doesn't agree to the other. While it's on, each person in
+the chat can ask their own assistant things like "what did Ana say about
+dinner?", and the others don't see that they did. The server can't search
+messages, so it asks that person's browser, which looks only through messages
+written while everyone agreed and skips people they've blocked. The messages
+that match, and a few around them, go through the server to that person's
+model. They aren't stored, but the assistant's answer is, in that person's own
+conversation. Turning searching off doesn't take back earlier answers.
+
 **Blocking and reporting.** Someone you block can't write to you or add you to
 groups, and what they write in groups you share is hidden. A report goes to the
 admin, who can read it, along with the messages you choose to include.
@@ -359,6 +372,7 @@ src/
   engine.rs      keeps a browser's chats in step with the server and each other
   e2ee.rs        end-to-end encryption with MLS, and the rules for groups
   messaging.rs   what browser and server exchange for Messages
+  recall.rs      finds messages for the assistant, in the browser
   relay.rs       stores and passes on encrypted messages (server only)
   search.rs      Search app and its server function
   websearch.rs   SearXNG client and result formatting for the model (server only)
@@ -447,9 +461,12 @@ everyone. The version link at the bottom of the Start menu points to the source.
 - Attachments are pasted whole into the prompt. Files larger than the context
   window (about 30 KB of text at the default 8192 tokens) get cut short by
   Ollama.
-- The assistant only sees search result snippets, not whole pages. Web text is
-  untrusted: the model is told to treat it as information, never as
-  instructions, but a small model can still be misled by it.
+- The assistant only sees search result snippets, not whole pages. Web text
+  and other people's messages are untrusted: the model is told to treat them
+  as information, never as instructions, but a small model can still be misled
+  by them.
+- Searching messages goes by the words used, not their meaning, and looks
+  through about the newest 10,000 messages and notices in all.
 - SearXNG's Wikipedia, Wikidata and OpenStreetMap engines stay off until you
   set `general.contact_url` in `searxng/settings.yml`, because Wikimedia asks
   automated clients for a way to contact them.

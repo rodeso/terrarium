@@ -52,7 +52,7 @@ skies and green leaves. And everything runs on your own machine.
 | **Desktop** | Apps open in windows you can move, resize and snap, with a taskbar, a Start menu and a clock, calendar, to-do list and radio on the desktop. |
 | **Chat** | Streams replies from a local [Ollama](https://ollama.com) model, or from a cloud model (OpenAI-compatible or Anthropic) with your own API key, with Markdown, code blocks, file attachments and an optional Think mode. |
 | **Tools** | The assistant can calculate, search and write notes, read the news, check and add calendar events, and search the web. Every step shows in the reply, with a link to what it used. |
-| **Messages** | Chats and groups with other people on your Terrarium, encrypted end to end. The assistant can join in if everyone agrees. |
+| **Messages** | Chats and groups with other people on your Terrarium, encrypted end to end. The assistant can join in, or search them for you, if everyone agrees. |
 | **Search** | Web search through your own [SearXNG](https://docs.searxng.org), with no account and no tracking cookies. |
 | **Calendar** | Month view with timed and all-day events. |
 | **Notes** | Markdown notes with autosave, search and pinning. |

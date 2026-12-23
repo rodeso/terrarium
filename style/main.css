@@ -784,6 +784,7 @@ kbd {
 .tool-use:hover { border-color: var(--hot-line); background: linear-gradient(180deg, var(--hot-1), var(--hot-2) 48%, var(--hot-3) 52%, var(--hot-4)); }
 .tool-use.failed { border-color: var(--danger-line); background: linear-gradient(180deg, var(--danger-top), var(--danger-bot)); }
 .tool-icon { width: 17px; height: 17px; flex: none; background: url("/icon-calc.svg") center / contain no-repeat; }
+.tool-icon-messages { width: 17px; height: 17px; flex: none; background: url("/icon-messages.svg") center / contain no-repeat; }
 .tool-icon-notes {
   width: 15px; height: 16px; flex: none;
   border-radius: 1px 1px 5px 1px;
@@ -1207,6 +1208,8 @@ kbd {
 .report-form { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
 .report-form .text-input { width: 100%; flex: none; }
 .report-form .auth-note { margin: 0; }
+.consent { margin: 0 0 18px; }
+.consent h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--ink-strong); }
 .consent-state { margin: 0 0 6px; }
 .recovery.report { margin-bottom: 16px; }
 .recovery.report > .aero-btn { align-self: flex-start !important; }
